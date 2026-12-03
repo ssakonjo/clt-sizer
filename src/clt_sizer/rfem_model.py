@@ -62,6 +62,9 @@ class RfemRunner:
     def __init__(self, config: Config):
         self.config = config
         self.app = None
+        # RFEM's error/warning table per case id, when the calculation
+        # reported any (results are still used if RFEM produced them).
+        self.messages: dict[str, str] = {}
 
     def __enter__(self):
         from dlubal.api import rfem
@@ -83,12 +86,36 @@ class RfemRunner:
             finally:
                 self.app = None
 
+    def _messages(self, model_id) -> str:
+        """RFEM's 'Errors and Warnings' table as text ('' if unavailable)."""
+        from dlubal.api import rfem
+
+        try:
+            table = self.app.get_result_table(
+                table=rfem.results.ResultTable.ERRORS_AND_WARNINGS_TABLE,
+                loading=None, model_id=model_id).data
+        except Exception as exc:
+            return f"(could not read RFEM's errors and warnings table: {exc})"
+        if table is None or table.empty:
+            return ""
+        return table.to_string(index=False, max_colwidth=120)
+
+    def _has_results(self, combination: int, model_id) -> bool:
+        from dlubal.api import rfem
+
+        answer = self.app.has_results(
+            loading=rfem.ObjectId(no=combination,
+                                  object_type=rfem.OBJECT_TYPE_LOAD_COMBINATION),
+            model_id=model_id)
+        return bool(getattr(answer, "value", answer))
+
     def run_case(self, case: Case) -> Case:
         """Open a fresh copy of the template, model, solve and read results."""
         from dlubal.api import rfem
 
         geom = build_case_geometry(case, self.config)
         objects = build_objects(geom, case, self.config)   # fail locally first
+        specs = result_specs(self.config)
 
         app = self.app
         model_id = app.open_model(path=str(Path(self.config.template.model_path).resolve()))
@@ -96,11 +123,21 @@ class RfemRunner:
             app.create_object_list(objects, model_id=model_id)
             outcome = app.calculate_all(skip_warnings=True, model_id=model_id)
             if outcome is not None and not outcome.succeeded:
-                raise RuntimeError(f"Case {case.id}: RFEM calculation failed: "
-                                   f"{outcome.message or outcome.data}")
+                # RFEM also reports plain warnings this way. Keep going if the
+                # combinations we need were solved; otherwise stop with its list.
+                messages = self._messages(model_id)
+                missing = [s.combination for s in specs
+                           if not self._has_results(s.combination, model_id)]
+                if missing:
+                    raise RuntimeError(
+                        f"RFEM calculation failed, no results for "
+                        f"{', '.join(f'CO{n}' for n in missing)}. RFEM says: "
+                        f"{outcome.message or outcome.data}"
+                        + (f"\n{messages}" if messages else ""))
+                self.messages[case.id] = messages or (outcome.message or outcome.data)
 
             tables = {}
-            for spec in result_specs(self.config):
+            for spec in specs:
                 table_id = (
                     rfem.results.ResultTable.STATIC_ANALYSIS_SURFACES_BASIC_INTERNAL_FORCES_MESH_NODES_TABLE
                     if spec.kind == "moment" else
@@ -113,13 +150,15 @@ class RfemRunner:
 
             apply_tables(case, tables, geom.ambient_surfaces, geom.fire_surfaces,
                          self.config)
-
-            save_dir = self.config.rfem.save_models_dir
-            if save_dir:
-                Path(save_dir).mkdir(parents=True, exist_ok=True)
-                target = Path(save_dir).resolve() / f"case_{case.id}.rf6"
-                app.save_model(model_id=model_id, path=str(target))
         finally:
-            # Never overwrite the template.
-            app.close_model(save_changes=False, model_id=model_id)
+            try:
+                # Saved even when the case failed, so it can be inspected.
+                save_dir = self.config.rfem.save_models_dir
+                if save_dir:
+                    Path(save_dir).mkdir(parents=True, exist_ok=True)
+                    target = Path(save_dir).resolve() / f"case_{case.id}.rf6"
+                    app.save_model(model_id=model_id, path=str(target))
+            finally:
+                # Never overwrite the template.
+                app.close_model(save_changes=False, model_id=model_id)
         return case

@@ -41,8 +41,11 @@ REPORT_COLUMNS = [
 ]
 
 
-def results_rows(cases: list[Case], checks: list[CheckResult], errors: dict[str, str] | None = None):
+def results_rows(cases: list[Case], checks: list[CheckResult],
+                 errors: dict[str, str] | None = None,
+                 warnings: dict[str, str] | None = None):
     errors = errors or {}
+    warnings = warnings or {}
     header = [name for name, _ in REPORT_COLUMNS]
     rows = []
     for case, check in zip(cases, checks):
@@ -55,15 +58,19 @@ def results_rows(cases: list[Case], checks: list[CheckResult], errors: dict[str,
         if case.id in errors:
             row[-2] = "ERROR"
             row[-1] = errors[case.id]
+        elif case.id in warnings:
+            note = "RFEM reported warnings (see the 'RFEM messages' sheet)"
+            row[-1] = f"{row[-1]}; {note}" if row[-1] else note
         rows.append(row)
     return header, rows
 
 
-def write_results_workbook(path: str | Path, cases, checks, errors=None) -> Path:
+def write_results_workbook(path: str | Path, cases, checks, errors=None,
+                           warnings=None) -> Path:
     from openpyxl import Workbook
     from openpyxl.styles import Alignment, Font, PatternFill
 
-    header, rows = results_rows(cases, checks, errors)
+    header, rows = results_rows(cases, checks, errors, warnings)
     wb = Workbook()
     ws = wb.active
     ws.title = "Results"
@@ -85,6 +92,17 @@ def write_results_workbook(path: str | Path, cases, checks, errors=None) -> Path
             cell.fill = PatternFill("solid", start_color=colour, end_color=colour)
     for i, name in enumerate(header, 1):
         ws.column_dimensions[ws.cell(row=1, column=i).column_letter].width = max(10, min(len(name) + 2, 40))
+    if warnings or errors:
+        log = wb.create_sheet("RFEM messages")
+        log.append(["ID", "Kind", "Message"])
+        for cell in log[1]:
+            cell.font = bold
+        for kind, source in (("ERROR", errors or {}), ("WARNING", warnings or {})):
+            for case_id, text in source.items():
+                for line in str(text).splitlines() or [""]:
+                    log.append([case_id, kind, line])
+        log.column_dimensions["C"].width = 140
+
     if isinstance(path, str):
         path = Path(path)
     wb.save(path)   # a path or a file-like object

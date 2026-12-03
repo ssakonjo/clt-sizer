@@ -78,10 +78,18 @@ def cmd_run(args):
     print(f"{len(cases)} cases from {args.cases}")
     batch = run_batch(cases, config, size=args.size, rfem=not args.no_rfem,
                       progress=_progress)
-    out = write_results_workbook(args.output, batch.cases, batch.checks, batch.errors)
+    out = write_results_workbook(args.output, batch.cases, batch.checks,
+                                 batch.errors, batch.warnings)
     print(batch.summary())
     for case_id, err in batch.errors.items():
         print(f"  ERROR {case_id}: {err}")
+    for case_id, text in batch.warnings.items():
+        lines = str(text).splitlines()
+        print(f"  WARNINGS {case_id} (results were still read):")
+        for line in lines[:12]:
+            print(f"    {line}")
+        if len(lines) > 12:
+            print(f"    ... {len(lines) - 12} more lines in the 'RFEM messages' sheet")
     print(f"Results: {out}")
 
     if args.write_back:
