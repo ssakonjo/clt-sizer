@@ -91,6 +91,84 @@ def cmd_run(args):
     return 1 if batch.errors else 0
 
 
+def cmd_check(args):
+    """Check settings, files and the RFEM connection, step by step."""
+    import importlib.util
+
+    ok = True
+
+    def report(passed, text, hint=""):
+        nonlocal ok
+        ok &= passed
+        print(f"  [{'OK' if passed else '!!'}] {text}")
+        if hint and not passed:
+            print(f"       -> {hint}")
+
+    print("Settings")
+    try:
+        config = load_config(args.config)
+        report(True, f"config loaded ({args.config or 'defaults'})")
+    except Exception as exc:
+        report(False, f"config: {exc}", "run: clt-sizer init-config, then edit config.toml")
+        return 1
+    template = Path(config.template.model_path)
+    report(template.is_file(), f"RFEM template: {template}",
+           "set template.model_path in config.toml to the engineers' .rf6 template")
+    tim = config.sizing.workbook_path
+    if tim:
+        print(f"  [{'OK' if Path(tim).is_file() else '--'}] sizing workbook: {tim}"
+              + ("" if Path(tim).is_file() else "  (only needed with --size)"))
+
+    if args.cases:
+        print("Cases")
+        try:
+            cases = read_cases(args.cases)
+            sized = sum(c.is_sized for c in cases)
+            report(bool(cases), f"{len(cases)} cases read, {sized} already sized")
+        except Exception as exc:
+            report(False, f"cases: {exc}", "point at the .xlsm with the 'Cleaned' sheet, or a .csv")
+
+    print("RFEM")
+    if importlib.util.find_spec("dlubal") is None:
+        report(False, "dlubal.api not installed", 'pip install -e ".[all]"')
+        return 1
+    from dlubal.api import rfem
+    from dlubal.api.common.connection import _get_config_path
+
+    key_file = _get_config_path()
+    report(key_file.is_file(), f"API key file: {key_file}",
+           "create it with your API key (see README, 'API key')")
+    try:
+        kwargs = dict(url=config.rfem.url, port=config.rfem.port)
+        if config.rfem.api_key_name:
+            kwargs["api_key_name"] = config.rfem.api_key_name
+        app = rfem.Application(**kwargs)
+    except Exception as exc:
+        report(False, f"cannot connect to RFEM at {config.rfem.url}:{config.rfem.port}: {exc}",
+               "open RFEM 6 first; check the API key and that your licence includes the API")
+        return 1
+    try:
+        info = app.get_application_info()
+        report(True, f"connected to {info.name} {info.full_version or info.version}")
+        try:
+            sub = app.get_subscription_info()
+            print(f"  [OK] API plan '{sub.subscription_plan}': "
+                  f"{sub.api_requests_count} of {sub.api_requests_limit} requests used")
+        except Exception as exc:
+            print(f"  [--] subscription info not available: {exc}")
+    except Exception as exc:
+        report(False, f"RFEM refused the request: {exc}",
+               "check the API key and that your Dlubal licence includes the API service")
+    finally:
+        try:
+            app.close_connection()
+        except Exception:
+            pass
+
+    print("All checks passed." if ok else "Fix the items marked !! and run again.")
+    return 0 if ok else 1
+
+
 def cmd_ui(args):
     import subprocess
 
@@ -135,6 +213,11 @@ def build_parser():
     run.add_argument("--write-back", action="store_true",
                      help="write results into the 'Cleaned' sheet of the cases workbook (Excel)")
     run.add_argument("-o", "--output", default="clt_results.xlsx")
+
+    s = sub.add_parser("check", help="check settings, files and the RFEM connection")
+    s.add_argument("cases", nargs="?", help="optional cases workbook/CSV to test reading")
+    s.add_argument("-c", "--config", help="config.toml")
+    s.set_defaults(func=cmd_check)
 
     s = sub.add_parser("ui", help="open the browser app")
     s.set_defaults(func=cmd_ui)
