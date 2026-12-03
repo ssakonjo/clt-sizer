@@ -19,6 +19,7 @@ class BatchResult:
     cases: list[Case]
     checks: list[CheckResult] = field(default_factory=list)
     errors: dict[str, str] = field(default_factory=dict)
+    warnings: dict[str, str] = field(default_factory=dict)   # RFEM messages
     seconds: float = 0.0
 
     def summary(self) -> str:
@@ -59,8 +60,12 @@ def run_sizing(cases: list[Case], config: Config, progress: Progress = _noop,
 
 
 def run_rfem(cases: list[Case], config: Config, progress: Progress = _noop,
-             runner=None) -> dict[str, str]:
-    """Model, solve and read back every sized case in RFEM."""
+             runner=None, warnings: dict[str, str] | None = None) -> dict[str, str]:
+    """Model, solve and read back every sized case in RFEM.
+
+    Returns errors by case id. RFEM's warnings for cases that still produced
+    results are added to `warnings` when a dict is given.
+    """
     from .rfem_model import RfemRunner
 
     errors = {}
@@ -80,6 +85,8 @@ def run_rfem(cases: list[Case], config: Config, progress: Progress = _noop,
                 r.run_case(case)
             except Exception as exc:
                 errors[case.id] = f"rfem: {exc}"
+        if warnings is not None:
+            warnings.update(getattr(r, "messages", {}))
 
     if todo:
         if runner is not None:
@@ -98,7 +105,8 @@ def run_batch(cases: list[Case], config: Config, size: bool = True,
     if size:
         batch.errors.update(run_sizing(cases, config, progress))
     if rfem:
-        batch.errors.update(run_rfem(cases, config, progress))
+        batch.errors.update(run_rfem(cases, config, progress,
+                                     warnings=batch.warnings))
     batch.checks = [check_case(c, config) for c in cases]
     batch.seconds = time.time() - start
     return batch

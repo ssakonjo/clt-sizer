@@ -117,7 +117,8 @@ if do_size or do_rfem or do_both:
         if do_size or do_both:
             errors.update(run_sizing(selected, config, progress))
         if do_rfem or do_both:
-            errors.update(run_rfem(selected, config, progress))
+            errors.update(run_rfem(selected, config, progress,
+                                   warnings=st.session_state.setdefault("warnings", {})))
     except Exception as exc:
         st.error(f"Run stopped: {exc}")
     st.session_state.cases = cases
@@ -128,8 +129,9 @@ if do_size or do_rfem or do_both:
 # --- results ----------------------------------------------------------------
 st.subheader("4. Results")
 errors = st.session_state.get("errors", {})
+warnings = st.session_state.get("warnings", {})
 checks = [check_case(c, config) for c in cases]
-header, rows = results_rows(cases, checks, errors)
+header, rows = results_rows(cases, checks, errors, warnings)
 table = pd.DataFrame(rows, columns=header)
 
 
@@ -141,7 +143,10 @@ def colour(value):
 
 st.dataframe(table.style.map(colour, subset=["Status"]), width="stretch")
 buffer = io.BytesIO()
-write_results_workbook(buffer, cases, checks, errors)
+write_results_workbook(buffer, cases, checks, errors, warnings)
+for case_id, text in {**warnings, **errors}.items():
+    with st.expander(f"RFEM messages for case {case_id}"):
+        st.code(str(text))
 st.download_button("Download results (.xlsx)", buffer.getvalue(), "clt_results.xlsx")
 
 cases_path = st.session_state.get("cases_path", "")
