@@ -1,0 +1,37 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "clt-sizer"
+version = "0.1.0"
+description = "Automates point-supported CLT panel sizing: baseplate/ply sizing (CSA O86 workbook) and RFEM 6 model generation, analysis and result checks."
+readme = "README.md"
+requires-python = ">=3.10"
+dependencies = [
+    "openpyxl>=3.1",
+    "pandas>=2.0",
+    "tomli>=2.0; python_version < '3.11'",
+]
+
+[project.optional-dependencies]
+# Talks to RFEM 6 through the Dlubal gRPC API (needs an API Service subscription).
+rfem = ["dlubal.api>=2.16"]
+# Drives desktop Excel (the CSA O86 sizing workbook and write-back). Windows/macOS only.
+excel = ["xlwings>=0.30"]
+# Browser UI and geometry previews.
+ui = ["streamlit>=1.46", "matplotlib>=3.7"]
+all = ["clt-sizer[rfem,excel,ui]"]
+dev = ["pytest>=7", "matplotlib>=3.7"]
+
+[project.scripts]
+clt-sizer = "clt_sizer.cli:main"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.setuptools.package-data]
+clt_sizer = ["config.example.toml"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]

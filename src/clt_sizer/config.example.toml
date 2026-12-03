@@ -1,0 +1,68 @@
+# clt-sizer settings. Paths may be absolute or relative to where you run the tool.
+# On Windows use forward slashes or single quotes: 'C:\Projects\CLT\template.rf6'
+
+[template]
+# RFEM 6 template model. It must already contain: the multilayer CLT
+# thicknesses below, surface support no. 1, mesh refinement no. 1,
+# LC1 self-weight, LC2 SDL, LC3 live, and combinations CO1-CO4.
+# It is opened fresh for each case and never overwritten.
+model_path = 'C:/CLT/Point support template R7.rf6'
+surface_support_no = 1
+mesh_refinement_no = 1
+sdl_load_case = 2
+live_load_case = 3
+uls_combination = 1        # ambient ULS moments
+fire_combination = 2       # fire moments (fire panel)
+long_term_combination = 3  # long-term deflection
+creep_combination = 4      # creep deflection
+
+# Ambient thickness number in the template, by ply count.
+[template.normal_thickness]
+5 = 1
+7 = 2
+9 = 3
+
+# Residual (charred) thickness number, "PLIESxMINUTES" = number.
+[template.fire_thickness]
+5x40 = 4
+5x60 = 5
+7x40 = 6
+7x60 = 7
+7x120 = 8
+9x40 = 9
+9x60 = 10
+9x120 = 11
+
+[geometry]
+# The panel is two bays long. "long" = the two bays run along the long bay
+# direction (panel = 2 x long by short), matching the sizing workbook.
+double_span_direction = "long"
+y_offset = 2.0
+fire_gap = 6.0
+
+[sizing]
+# CSA O86 CLT design workbook, driven like the CheckBaseplates macro.
+workbook_path = 'C:/CLT/TIM_CAN_SI_CLTPanelDesign_CSAO86-24_v2.0.xlsx'
+sheet = "Full panel- double span"
+plies = [3, 5, 7, 9]
+baseplates_mm = [200, 250, 300, 350, 400]
+layer_thickness_mm = 35
+uls_dead_factor = 1.25
+uls_live_factor = 1.5
+fire_dead_factor = 1.0
+fire_live_factor = 1.0
+rating = "E1"
+excel_visible = false
+
+[checks]
+long_term_limit = 240   # L/240, L = bay diagonal
+creep_limit = 180       # L/180
+max_utilisation = 1.0
+
+[rfem]
+# Name of the API key stored in the Dlubal API config.ini (blank = default key).
+api_key_name = ""
+url = "127.0.0.1"
+port = 9000
+# Save each solved model here as case_<id>.rf6 (blank = don't save).
+save_models_dir = ""
