@@ -132,10 +132,15 @@ def cmd_check(args):
     if importlib.util.find_spec("dlubal") is None:
         report(False, "dlubal.api not installed", 'pip install -e ".[all]"')
         return 1
-    from dlubal.api import rfem
-    from dlubal.api.common.connection import _get_config_path
+    from importlib.metadata import version
 
-    key_file = _get_config_path()
+    from dlubal.api import rfem
+    from dlubal.api.common.connection import _config
+
+    print(f"  [OK] dlubal.api {version('dlubal.api')} installed")
+    # Where the key file lives depends on the dlubal.api version: 2.16+ uses
+    # %LOCALAPPDATA%\\Dlubal\\api, older versions a file inside the package.
+    key_file = Path(_config().config_loc)
     report(key_file.is_file(), f"API key file: {key_file}",
            "create it with your API key (see README, 'API key')")
     try:

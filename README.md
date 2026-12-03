@@ -105,6 +105,12 @@ scripts use:
 default = AK-your-key-here
 ```
 
+**Match `dlubal.api` to your RFEM version.** RFEM prints a "Version mismatch"
+warning when they differ, naming the right version. For RFEM 6.13 that is
+`pip install dlubal.api==2.13.9`. Versions before 2.16 keep the key file
+inside the package (`.venv\Lib\site-packages\dlubal\api\config.ini`), not in
+`%LOCALAPPDATA%`. `clt-sizer check` shows which file is used.
+
 To keep several keys, add one line per key (`team = AK-...`) and set
 `api_key_name = "team"` in `config.toml`.
 
