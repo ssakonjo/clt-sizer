@@ -109,8 +109,52 @@ class RfemRunner:
             model_id=model_id)
         return bool(getattr(answer, "value", answer))
 
+    def _step(self, name: str, call, *args, **kwargs):
+        """Run one RFEM request; errors say which step failed."""
+        try:
+            return call(*args, **kwargs)
+        except Exception as exc:
+            details = getattr(exc, "details", None)
+            text = details() if callable(details) else str(exc)
+            raise RuntimeError(f"while {name}: {text}") from exc
+
+    def _note(self, case_id: str, text: str) -> None:
+        old = self.messages.get(case_id)
+        self.messages[case_id] = f"{old}\n{text}" if old else text
+
+    def _close(self, case_id: str, model_id, saved_path: Path | None) -> None:
+        """Close the case's model without saving; never touch other models.
+
+        After a save to a new path ("Save As") RFEM may know the model by a
+        new id, so fall back to finding it by the path it was saved to.
+        """
+        try:
+            self.app.close_model(save_changes=False, model_id=model_id)
+            return
+        except Exception as first:
+            error = first
+        if saved_path is not None:
+            try:
+                wanted = str(saved_path).replace("/", "\\").lower()
+                for info in self.app.get_model_list().model_info:
+                    if info.path.replace("/", "\\").lower() == wanted:
+                        from dlubal.api.common.model_id_pb2 import ModelId
+
+                        self.app.close_model(save_changes=False,
+                                             model_id=ModelId(guid=info.guid))
+                        return
+            except Exception as exc:
+                error = exc
+        details = getattr(error, "details", None)
+        self._note(case_id, "Could not close the model in RFEM (close it by hand): "
+                   + (details() if callable(details) else str(error)))
+
     def run_case(self, case: Case) -> Case:
-        """Open a fresh copy of the template, model, solve and read results."""
+        """Open a fresh copy of the template, model, solve and read results.
+
+        Errors while saving or closing are recorded as warnings and never hide
+        the outcome of the analysis itself.
+        """
         from dlubal.api import rfem
 
         geom = build_case_geometry(case, self.config)
@@ -118,23 +162,28 @@ class RfemRunner:
         specs = result_specs(self.config)
 
         app = self.app
-        model_id = app.open_model(path=str(Path(self.config.template.model_path).resolve()))
+        template = str(Path(self.config.template.model_path).resolve())
+        model_id = self._step("opening the template", app.open_model, path=template)
+        saved_path = None
         try:
-            app.create_object_list(objects, model_id=model_id)
-            outcome = app.calculate_all(skip_warnings=True, model_id=model_id)
+            self._step("creating the model objects", app.create_object_list,
+                       objects, model_id=model_id)
+            outcome = self._step("calculating", app.calculate_all,
+                                 skip_warnings=True, model_id=model_id)
             if outcome is not None and not outcome.succeeded:
                 # RFEM also reports plain warnings this way. Keep going if the
                 # combinations we need were solved; otherwise stop with its list.
                 messages = self._messages(model_id)
                 missing = [s.combination for s in specs
-                           if not self._has_results(s.combination, model_id)]
+                           if not self._step(f"checking CO{s.combination} results",
+                                             self._has_results, s.combination, model_id)]
                 if missing:
                     raise RuntimeError(
                         f"RFEM calculation failed, no results for "
                         f"{', '.join(f'CO{n}' for n in missing)}. RFEM says: "
                         f"{outcome.message or outcome.data}"
                         + (f"\n{messages}" if messages else ""))
-                self.messages[case.id] = messages or (outcome.message or outcome.data)
+                self._note(case.id, messages or (outcome.message or outcome.data))
 
             tables = {}
             for spec in specs:
@@ -142,7 +191,8 @@ class RfemRunner:
                     rfem.results.ResultTable.STATIC_ANALYSIS_SURFACES_BASIC_INTERNAL_FORCES_MESH_NODES_TABLE
                     if spec.kind == "moment" else
                     rfem.results.ResultTable.STATIC_ANALYSIS_SURFACES_GLOBAL_DEFORMATIONS_MESH_NODES_TABLE)
-                tables[spec.combination] = app.get_result_table(
+                tables[spec.combination] = self._step(
+                    f"reading CO{spec.combination} results", app.get_result_table,
                     table=table_id,
                     loading=rfem.ObjectId(no=spec.combination,
                                           object_type=rfem.OBJECT_TYPE_LOAD_COMBINATION),
@@ -151,14 +201,19 @@ class RfemRunner:
             apply_tables(case, tables, geom.ambient_surfaces, geom.fire_surfaces,
                          self.config)
         finally:
-            try:
-                # Saved even when the case failed, so it can be inspected.
-                save_dir = self.config.rfem.save_models_dir
-                if save_dir:
+            # Saved even when the case failed, so it can be inspected; with
+            # results, so opening it shows them.
+            save_dir = self.config.rfem.save_models_dir
+            if save_dir:
+                try:
                     Path(save_dir).mkdir(parents=True, exist_ok=True)
                     target = Path(save_dir).resolve() / f"case_{case.id}.rf6"
-                    app.save_model(model_id=model_id, path=str(target))
-            finally:
-                # Never overwrite the template.
-                app.close_model(save_changes=False, model_id=model_id)
+                    app.save_model(model_id=model_id, path=str(target), results=True)
+                    saved_path = target
+                except Exception as exc:
+                    details = getattr(exc, "details", None)
+                    self._note(case.id, "Could not save the model: "
+                               + (details() if callable(details) else str(exc)))
+            # Never overwrite the template.
+            self._close(case.id, model_id, saved_path)
         return case
