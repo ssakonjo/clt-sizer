@@ -90,9 +90,46 @@ clt-sizer init-config
 ```
 
 Edit `config.toml` to set the RFEM template path, the CSA O86 workbook path,
-and the template's object numbers (thicknesses, support, LC/CO). The Dlubal
-API key is read from the Dlubal API `config.ini`, as with the existing
-scripts. Use `api_key_name` to pick a stored key.
+and the template's object numbers (thicknesses, support, LC/CO).
+
+### API key
+
+RFEM is driven through the Dlubal API, which needs an **API Service**
+subscription on top of the RFEM licence. Get the key (it starts with `AK`)
+from the Dlubal Extranet, under *My Data*. Save it in
+`%LOCALAPPDATA%\Dlubal\api\config.ini`, which is the file the existing
+scripts use:
+
+```ini
+[api_keys]
+default = AK-your-key-here
+```
+
+To keep several keys, add one line per key (`team = AK-...`) and set
+`api_key_name = "team"` in `config.toml`.
+
+### First run
+
+1. Open RFEM 6 and leave it running. No model needs to be open.
+2. Check the setup:
+
+   ```bat
+   clt-sizer check "Point support - Macro.xlsm" -c config.toml
+   ```
+
+   It confirms the settings file, the template, the case list, the API key
+   and the RFEM connection. It also shows how many API requests your plan
+   has left. Fix anything marked `!!`.
+3. Run one case and compare it with the existing RFEM result in `Cleaned`
+   row 4. Run it on a copy of the workbook:
+
+   ```bat
+   clt-sizer run "Point support - Macro copy.xlsm" -c config.toml --ids 1.1 -o test_1.1.xlsx
+   ```
+
+   It should give Mx,f −35.1166, My,f 13.8424, long-term 4.4939 mm and creep
+   5.5001 mm. If the numbers are far off, try
+   `geometry.double_span_direction = "short"`.
 
 ## Use
 
