@@ -88,6 +88,29 @@ GRADES: tuple[LaminationGrade, ...] = (
 E1_MAJOR = "1950 Fb-1.7E SPF MSR"
 E1_MINOR = "No. 3/Stud SPF"
 
+# Grade (rating) -> (major lamination grade at 0 deg, minor at 90 deg), built
+# from the grades above. E1 is the double-span sheet's layup; V2 is the
+# single-span sheet's. More can be added in config.toml ([sizing.ratings]).
+RATINGS: dict[str, tuple[str, str]] = {
+    "E1": (E1_MAJOR, E1_MINOR),
+    "E2": ("1650 Fb-1.5E D.Fir-L MSR", "No. 3/Stud D.Fir-L"),
+    "E3": ("1200 Fb-1.2E Northern MSR", "No.3/Stud Northern"),
+    "V1": ("No. 1/No. 2 D.Fir-L", "No. 3/Stud D.Fir-L"),
+    "V2": ("No. 1/No. 2 SPF ", "No. 3/Stud SPF"),
+}
+
+
+def layup_for(rating: str, extra: dict | None = None) -> tuple[str, str]:
+    """(major, minor) grade names for a rating such as "E1" or "V2"."""
+    table = {**RATINGS, **{k.upper(): tuple(v) for k, v in (extra or {}).items()}}
+    key = str(rating).strip().upper()
+    if key not in table:
+        raise ValueError(f"Unknown grade {rating!r}: use one of {', '.join(sorted(table))} "
+                         "(or add it under [sizing.ratings] in config.toml)")
+    major, minor = table[key]
+    get_grade(major), get_grade(minor)          # fail early on a typo
+    return major, minor
+
 
 def get_grade(name: str) -> LaminationGrade:
     """Look a grade up by name (case-insensitive, like the workbook's VLOOKUP).

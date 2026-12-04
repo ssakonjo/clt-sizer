@@ -199,8 +199,9 @@ def test_size_panel_failure_clears_case():
     assert not result.passed and result.trials == 20
     assert case.sizing_failed
     assert all(getattr(case, f) is None for f in
-               ("baseplate_mm", "plies", "vp_util", "vp_fire_util", "rating",
+               ("baseplate_mm", "plies", "vp_util", "vp_fire_util",
                 "mr_x", "mr_y", "mr_x_fire", "mr_y_fire"))
+    assert case.rating == "E1"          # the grade is an input and is kept
 
 
 def test_size_panel_layout_follows_the_case():
@@ -247,7 +248,8 @@ def test_second_bay_changes_the_loaded_area():
 def test_layer6_fire_gap_follows_config():
     as_sheet, corrected = Config(), Config()
     as_sheet.sizing.plies = corrected.sizing.plies = [7]   # layer 6 exists
-    corrected.sizing.single_span_layer6_fire_gap = False
+    assert corrected.sizing.single_span_layer6_fire_gap is False   # default: corrected
+    as_sheet.sizing.single_span_layer6_fire_gap = True
     a = Case("a", 3.0, 4.5, 2.5, 1.9, 60, layout="single")
     b = Case("b", 3.0, 4.5, 2.5, 1.9, 60, layout="single")
     size_panel(a, as_sheet)

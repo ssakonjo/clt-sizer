@@ -667,7 +667,12 @@ def size_panel(case, config, layout: str | None = None, **overrides):
     """
     from .sizing import SizingResult
 
+    from .o86_materials import layup_for
+
     s = config.sizing
+    rating = (getattr(case, "rating", None) or s.rating).strip().upper()
+    if "major_grade" not in overrides and "layer_grades" not in overrides:
+        overrides["major_grade"], overrides["minor_grade"] = layup_for(rating, s.ratings)
     layout = layout or getattr(case, "layout", None) or layout_for_sheet(s.sheet)
     span2 = getattr(case, "span2_m", None) or case.long_m
     overrides.setdefault("single_span_layer6_fire_gap", s.single_span_layer6_fire_gap)
@@ -690,7 +695,7 @@ def size_panel(case, config, layout: str | None = None, **overrides):
                 case.vp_util = res.vp_util
                 case.vp_fire_util = res.vp_fire_util
                 case.plies = res.plies
-                case.rating = s.rating
+                case.rating = rating
                 case.mr_x = res.mr_x              # strong axis (sheet C38)
                 case.mr_y = res.mr_y              # weak axis (sheet I38)
                 case.mr_x_fire = res.mr_x_fire
@@ -700,7 +705,8 @@ def size_panel(case, config, layout: str | None = None, **overrides):
                                     res.vp_fire_util, trials)
 
     case.sizing_failed = True
-    for name in ("baseplate_mm", "plies", "vp_util", "vp_fire_util", "rating",
+    case.rating = rating            # an input: kept so the case can be re-run
+    for name in ("baseplate_mm", "plies", "vp_util", "vp_fire_util",
                  "mr_x", "mr_y", "mr_x_fire", "mr_y_fire"):
         setattr(case, name, None)
     return SizingResult(False, trials=trials)

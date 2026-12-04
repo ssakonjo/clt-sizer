@@ -10,7 +10,9 @@ import pandas as pd
 import streamlit as st
 
 from clt_sizer.cases import (RFEM_FIELDS, SIZING_FIELDS, Case, case_from_mapping,
-                             generate_cases, parse_span, read_cases)
+                             clear_results, generate_cases, parse_span, read_cases,
+                             refresh_changed)
+from clt_sizer.o86_materials import RATINGS
 from clt_sizer.config import load_config
 from clt_sizer.excel_io import results_rows, write_back_to_cleaned, write_results_workbook
 from clt_sizer.pipeline import checkpoint_saver, has_rfem_results, run_rfem, run_sizing
@@ -66,6 +68,10 @@ if source.startswith("Workbook"):
         except Exception as exc:
             st.error(f"Could not read cases: {exc}")
 else:
+    grades = st.multiselect("Grades", sorted({*RATINGS, *config.sizing.ratings}),
+                            [config.sizing.rating],
+                            help="E1 = 1950Fb MSR SPF / No.3 SPF (double-span sheet), "
+                                 "V2 = No.1/No.2 SPF / No.3 SPF (single-span sheet)")
     c0, c1, c2, c3, c4 = st.columns(5)
     layouts = c0.multiselect("Layout", ["double", "single"], ["double"],
                              help="double = 6 columns, single = 4 corner columns")
@@ -79,7 +85,8 @@ else:
         try:
             span_list = [parse_span(s) for s in spans.split(",") if s.strip()]
             st.session_state.cases = generate_cases(span_list, nums(sdl), nums(live),
-                                                    nums(fire, int), layouts or ["double"])
+                                                    nums(fire, int), layouts or ["double"],
+                                                    grades or [None])
         except ValueError as exc:
             st.error(f"Could not generate cases: {exc}")
         st.session_state.cases_path = ""
@@ -94,7 +101,13 @@ edited = st.data_editor(pd.DataFrame([asdict(c) for c in cases], columns=columns
                         num_rows="dynamic", width="stretch", key="case_table")
 try:
     cases = [case_from_mapping(r) for r in edited.to_dict("records") if r.get("id")]
+    changed = refresh_changed(st.session_state.get("cases", []), cases)
     st.session_state.cases = cases
+    if changed:
+        st.session_state.pop("case_table", None)   # show the cleared results
+        st.toast(f"Inputs changed for {', '.join(changed)}: their results were "
+                 "cleared, run them again.")
+        st.rerun()
 except Exception as exc:
     st.error(f"Table error: {exc}")
     st.stop()
@@ -102,6 +115,19 @@ except Exception as exc:
 ids = [c.id for c in cases]
 selected_ids = st.multiselect("Cases to run (empty = all)", ids)
 selected = [c for c in cases if not selected_ids or c.id in selected_ids]
+
+g1, g2 = st.columns([1, 3])
+new_grade = g1.selectbox("Grade", sorted({*RATINGS, *config.sizing.ratings}),
+                         label_visibility="collapsed")
+if g2.button(f"Set grade {new_grade} for {'the selected' if selected_ids else 'all'} "
+             f"{len(selected)} cases (clears their results)"):
+    for case in selected:
+        if (case.rating or config.sizing.rating) != new_grade:
+            case.rating = new_grade
+            clear_results(case)
+    st.session_state.cases = cases
+    st.session_state.pop("case_table", None)
+    st.rerun()
 
 # --- preview ----------------------------------------------------------------
 st.subheader("2. Check the geometry (free, no RFEM)")

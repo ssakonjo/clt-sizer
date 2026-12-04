@@ -39,7 +39,8 @@ def cmd_init_config(args):
 
 def cmd_generate(args):
     spans = [parse_span(text) for text in args.span]
-    cases = generate_cases(spans, args.sdl, args.live, args.fire, args.layout)
+    cases = generate_cases(spans, args.sdl, args.live, args.fire, args.layout,
+                           args.grade or [None])
     write_cases_csv(cases, args.output)
     print(f"Wrote {len(cases)} cases to {args.output}")
 
@@ -226,6 +227,8 @@ def build_parser():
                         "with a 4.5 m and a 3.5 m bay (middle columns off centre)")
     s.add_argument("--layout", nargs="+", choices=["double", "single"], default=["double"],
                    help="double = 6 columns (default), single = 4 corner columns")
+    s.add_argument("--grade", nargs="+", metavar="GRADE",
+                   help="CLT grades, e.g. E1 V2 (default: sizing.rating in config)")
     s.add_argument("--sdl", nargs="+", type=float, required=True, help="kPa")
     s.add_argument("--live", nargs="+", type=float, required=True, help="kPa")
     s.add_argument("--fire", nargs="+", type=int, default=[0], help="minutes of char")
