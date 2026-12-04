@@ -11,7 +11,9 @@ from .results import CheckResult
 REPORT_COLUMNS = [
     ("ID", lambda c, r: c.id),
     ("Short (m)", lambda c, r: c.short_m),
+    ("Layout", lambda c, r: c.layout),
     ("Long (m)", lambda c, r: c.long_m),
+    ("Bay 2 (m)", lambda c, r: (c.span2_m or c.long_m) if c.layout == "double" else None),
     ("SDL (kPa)", lambda c, r: c.sdl_kpa),
     ("Live (kPa)", lambda c, r: c.live_kpa),
     ("Char (min)", lambda c, r: c.fire_min),
@@ -30,6 +32,8 @@ REPORT_COLUMNS = [
     ("My,fire,f (kNm/m)", lambda c, r: c.my_fire_f),
     ("Long-term defl (mm)", lambda c, r: c.defl_long_term_mm),
     ("Creep defl (mm)", lambda c, r: c.defl_creep_mm),
+    ("Bay 2 long-term defl (mm)", lambda c, r: c.defl_long_term_2_mm),
+    ("Bay 2 creep defl (mm)", lambda c, r: c.defl_creep_2_mm),
     ("Mx util", lambda c, r: r.mx_util),
     ("My util", lambda c, r: r.my_util),
     ("Mx,fire util", lambda c, r: r.mx_fire_util),

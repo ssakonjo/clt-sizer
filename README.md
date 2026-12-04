@@ -67,6 +67,25 @@ Built for unattended batches:
   carry on.
 * **Write-back matches rows by case ID**, not by row position.
 
+### Panel layouts
+
+Each case has a `layout` and, for double spans, an optional second bay:
+
+| Layout | Columns | Bays | Deflection check |
+|---|---|---|---|
+| `double` (default) | 6: corners and the middle of each long edge | `long_m` and `long_m` | one value; bay diagonal |
+| `double` with `span2_m` | 6, middle columns at x = `long_m` | `long_m` and `span2_m` | each bay on its own diagonal; the worse bay governs |
+| `single` | 4 corners | one `short_m` x `long_m` bay | panel diagonal |
+
+When the bays differ, the main panel surface is split along the middle
+column line into one surface per bay, so RFEM reports each bay's deflection
+on its own (results workbook columns "Bay 2 ... defl"). Equal bays keep the
+original model unchanged. Cases read from `Cleaned` are equal double spans.
+
+The Excel sizing only drives the double-span sheet (it now sends the second
+bay as `l2`). Single-span sizing comes with the built-in CSA O86 calculation
+(next change); until then, enter the baseplate and plies in the case table.
+
 ### Verified
 
 * The sizing port (`sizing.py`) was run against the real
@@ -162,6 +181,9 @@ clt-sizer run "Point support - Macro.xlsm" -c config.toml --size --write-back
 
 :: build a new case matrix
 clt-sizer generate --span 3x4.5 3.5x4.5 3x3 --sdl 2.5 2.75 --live 1.9 4.8 --fire 120 60 40 0 -o cases.csv
+
+:: middle columns off centre (4.5 m + 3.5 m bays), and single spans
+clt-sizer generate --span 3x4.5+3.5 3x4.5 --layout double single --sdl 2.5 --live 1.9 -o cases.csv
 
 :: geometry pictures only (no RFEM, no Excel)
 clt-sizer preview cases.csv --numbers

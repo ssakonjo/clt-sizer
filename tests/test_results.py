@@ -66,7 +66,7 @@ def test_apply_tables_picks_governing_values_per_panel():
     geom = build_case_geometry(case, Config())
     for f in ("mx_f", "my_f", "mx_fire_f", "my_fire_f", "defl_long_term_mm", "defl_creep_mm"):
         setattr(case, f, None)
-    apply_tables(case, _tables(geom), geom.ambient_surfaces, geom.fire_surfaces, Config())
+    apply_tables(case, _tables(geom), geom, Config())
     assert (case.mx_f, case.my_f) == (-35.1166, 13.8424)
     assert (case.mx_fire_f, case.my_fire_f) == (-24.9139, 8.1806)
     assert case.defl_long_term_mm == 4.4939 and case.defl_creep_mm == 5.5001
@@ -78,7 +78,7 @@ def test_apply_tables_reports_missing_columns():
     tables = _tables(geom)
     tables[1] = tables[1].drop(columns=["m_y"])
     with pytest.raises(ValueError, match="m_y"):
-        apply_tables(case, tables, geom.ambient_surfaces, geom.fire_surfaces, Config())
+        apply_tables(case, tables, geom, Config())
 
 
 def test_run_rfem_keeps_going_after_a_failure():

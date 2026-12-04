@@ -25,6 +25,10 @@ SIZING_FIELDS = ("baseplate_mm", "vp_util", "vp_fire_util", "plies", "rating",
                  "mr_x", "mr_y", "mr_x_fire", "mr_y_fire")
 RFEM_FIELDS = ("mx_f", "my_f", "mx_fire_f", "my_fire_f",
                "defl_long_term_mm", "defl_creep_mm")
+# Second-bay deflections exist only for double spans with unequal bays and
+# have no column in "Cleaned" (they are in the results workbook).
+BAY2_FIELDS = ("defl_long_term_2_mm", "defl_creep_2_mm")
+LAYOUTS = ("double", "single")
 
 
 @dataclass
@@ -35,6 +39,10 @@ class Case:
     sdl_kpa: float
     live_kpa: float
     fire_min: int
+    # "double": 6 columns, bays long_m and span2_m (blank = long_m);
+    # "single": 4 corner columns, one short_m x long_m bay.
+    layout: str = "double"
+    span2_m: float | None = None
     # From baseplate sizing
     baseplate_mm: float | None = None
     plies: int | None = None
@@ -52,6 +60,9 @@ class Case:
     my_fire_f: float | None = None
     defl_long_term_mm: float | None = None
     defl_creep_mm: float | None = None
+    # Bay 2 when the bays differ (then the two fields above are bay 1)
+    defl_long_term_2_mm: float | None = None
+    defl_creep_2_mm: float | None = None
     sizing_failed: bool = False
 
     @property
@@ -95,6 +106,9 @@ def case_from_mapping(row: dict) -> Case:
             kwargs["id"] = format_id(value)
         elif f.name in ("fire_min", "plies"):
             kwargs[f.name] = _num(value, lambda v: int(float(v)))
+        elif f.name == "layout":
+            text = "" if value is None or value != value else str(value).strip().lower()
+            kwargs["layout"] = text or "double"
         elif f.name == "rating":
             kwargs[f.name] = (None if value in (None, "") or value != value
                               else str(value))
@@ -106,6 +120,14 @@ def case_from_mapping(row: dict) -> Case:
         if kwargs.get(required) is None:
             raise ValueError(f"Case {kwargs.get('id')!r}: missing {required}")
     kwargs["fire_min"] = kwargs.get("fire_min") or 0
+    layout = kwargs.get("layout", "double")
+    if layout not in LAYOUTS:
+        raise ValueError(f"Case {kwargs.get('id')!r}: layout must be 'single' or "
+                         f"'double', not {layout!r}")
+    if layout == "single":
+        kwargs["span2_m"] = None
+    elif kwargs.get("span2_m") is not None and kwargs["span2_m"] <= 0:
+        raise ValueError(f"Case {kwargs.get('id')!r}: span2_m must be > 0")
     return Case(**kwargs)
 
 
@@ -156,21 +178,41 @@ def write_cases_csv(cases: list[Case], path: str | Path) -> None:
             writer.writerow({k: ("" if v is None else v) for k, v in asdict(case).items()})
 
 
-def generate_cases(spans: list[tuple[float, float]], sdl_kpa: list[float],
-                   live_kpa: list[float], fire_min: list[int]) -> list[Case]:
+def generate_cases(spans: list[tuple[float, ...]], sdl_kpa: list[float],
+                   live_kpa: list[float], fire_min: list[int],
+                   layouts: list[str] = ("double",)) -> list[Case]:
     """Build the case matrix the way "Cleaned" is laid out.
 
-    One group per (span, fire rating) - numbered 1, 2, 3 ... - and inside each
-    group one case per (live, SDL) pair, e.g. 1.1, 1.2, 1.3, 1.4.
+    `spans` holds (short, long) bays, or (short, long, long2) for a double span
+    whose second bay is long2 (middle columns moved off centre). One group per
+    (layout, span, fire rating) - numbered 1, 2, 3 ... - and inside each group
+    one case per (live, SDL) pair, e.g. 1.1, 1.2, 1.3, 1.4. Unequal spans are
+    only used for double-span layouts.
     """
     cases = []
     group = 0
-    for (short, long), fire in product(spans, fire_min):
-        group += 1
-        for sub, (live, sdl) in enumerate(product(live_kpa, sdl_kpa), 1):
-            if short > long:
+    for layout in layouts:
+        if layout not in LAYOUTS:
+            raise ValueError(f"layout must be 'single' or 'double', not {layout!r}")
+        for span, fire in product(spans, fire_min):
+            short, long, *rest = (float(v) for v in span)
+            span2 = rest[0] if rest else None
+            if layout == "single" and span2 is not None:
+                continue
+            if span2 is None and short > long:
                 short, long = long, short
-            cases.append(Case(id=f"{group}.{sub}", short_m=float(short),
-                              long_m=float(long), sdl_kpa=float(sdl),
-                              live_kpa=float(live), fire_min=int(fire)))
+            group += 1
+            for sub, (live, sdl) in enumerate(product(live_kpa, sdl_kpa), 1):
+                cases.append(Case(id=f"{group}.{sub}", short_m=short, long_m=long,
+                                  sdl_kpa=float(sdl), live_kpa=float(live),
+                                  fire_min=int(fire), layout=layout, span2_m=span2))
     return cases
+
+
+def parse_span(text: str) -> tuple[float, ...]:
+    """'3x4.5' -> (3, 4.5); '3x4.5+3.5' -> (3, 4.5, 3.5) (second bay 3.5 m)."""
+    short, rest = text.strip().lower().split("x")
+    bays = rest.split("+")
+    if len(bays) > 2:
+        raise ValueError(f"{text!r}: at most two bays (e.g. 3x4.5+3.5)")
+    return (float(short), *(float(b) for b in bays))

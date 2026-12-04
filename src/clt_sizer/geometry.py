@@ -1,11 +1,18 @@
 """Panel geometry for RFEM: pure Python, no RFEM connection needed.
 
-Ported from the team's ``rfem_library.py`` (R7). The panel is a double-span
-CLT panel of length L (global X) and width B (global Y) on six point supports:
-three on each long edge, at x = 0, L/2 and L. Each support is a square
-baseplate of side 2A, clipped to the panel edge (quarter plate at corners,
-half plate at mid-edges), modelled as its own surface carrying the surface
-support. Surface 7 is the rest of the panel.
+Ported from the team's ``rfem_library.py`` (R7). The panel has length L
+(global X) and width B (global Y) and sits on point supports along both
+long edges:
+
+* double span: six supports, at x = 0, l1 and L = l1 + l2 (l1 = l2 gives the
+  original layout with the middle columns at L/2);
+* single span: four corner supports, at x = 0 and L.
+
+Each support is a square baseplate of side 2A, clipped to the panel edge
+(quarter plate at corners, half plate at mid-edges), modelled as its own
+surface carrying the surface support. The rest of the panel is one surface,
+or, when the two bays differ, one surface per bay (split along the middle
+column line) so each bay's deflection can be read and checked on its own.
 
 A second, identical panel (the fire panel) is placed beside the first one with
 the residual (charred) thickness, so both can be solved in a single model.
@@ -31,6 +38,10 @@ class PanelGeometry:
     L: float = 0.0
     B: float = 0.0
     A: float = 0.0
+    spans: list[float] = field(default_factory=list)      # bay lengths along X
+    # Ambient surfaces to read each bay's deflection from (same order as spans);
+    # a single entry when one surface covers the whole panel.
+    bay_surfaces: list[list[int]] = field(default_factory=list)
 
 
 def _key(x: float, y: float) -> tuple[float, float]:
@@ -42,21 +53,38 @@ def _plate_rect(x, y, L, B, A, offset):
             min(L, x + A), min(-offset, y + A))
 
 
-def create_panel_nodes(L: float, B: float, A: float, offset: float):
-    nodes = [_key(*p) for p in [
-        (0, -offset - B), (L / 2, -offset - B), (L, -offset - B),
-        (L, -offset), (L / 2, -offset), (0, -offset),
-    ]]
-    for x, y in list(nodes[:6]):
-        x0, y0, x1, y1 = _plate_rect(x, y, L, B, A, offset)
-        for point in [(x0, y0), (x1, y0), (x1, y1), (x0, y1)]:
+def column_xs(spans) -> list[float]:
+    """X of each column line: 0, then the end of every bay."""
+    xs = [0.0]
+    for span in spans:
+        xs.append(xs[-1] + span)
+    return xs
+
+
+def create_panel_nodes(spans, B: float, A: float, offset: float, split: bool = False):
+    """Column nodes first (bottom edge left to right, top edge right to left),
+    then the baseplate corners, then (if split) the ends of the bay split line.
+    """
+    xs = column_xs(spans)
+    L = xs[-1]
+    y0, y1 = -offset - B, -offset
+    columns = [(x, y0) for x in xs] + [(x, y1) for x in reversed(xs)]
+    nodes = [_key(*p) for p in columns]
+    for x, y in columns:
+        x0, ya, x1, yb = _plate_rect(x, y, L, B, A, offset)
+        for point in [(x0, ya), (x1, ya), (x1, yb), (x0, yb)]:
             point = _key(*point)
             if point not in nodes:
                 nodes.append(point)
+    if split:
+        for point in [(xs[1], y0 + A), (xs[1], y1 - A)]:
+            nodes.append(_key(*point))
     return nodes
 
 
-def create_panel_lines(nodes, L, B, A, offset):
+def create_panel_lines(nodes, spans, B, A, offset, split: bool = False):
+    L = sum(spans)
+    n_cols = 2 * len(column_xs(spans))
     lines: list[tuple[int, int]] = []
 
     def add_line(n1, n2):
@@ -78,21 +106,34 @@ def create_panel_lines(nodes, L, B, A, offset):
             add_line(p[1], q[1])
 
     # Step 1: baseplate boundaries
-    for x, y in nodes[:6]:
+    for x, y in nodes[:n_cols]:
         x0, y0, x1, y1 = _plate_rect(x, y, L, B, A, offset)
         ids = [nodes.index(_key(*p)) + 1
                for p in [(x0, y0), (x1, y0), (x1, y1), (x0, y1)]]
         for n1, n2 in zip(ids, ids[1:] + ids[:1]):
             connect_boundary(n1, n2)
 
-    # Step 2: outside panel boundary
-    perimeter = [1, 3, 4, 6, 1]
+    # Step 2: outside panel boundary (corner columns)
+    half = n_cols // 2
+    perimeter = [1, half, half + 1, n_cols, 1]
     for n1, n2 in zip(perimeter, perimeter[1:]):
         connect_boundary(n1, n2)
+
+    # Step 3: line between the middle baseplates splitting the two bays
+    if split:
+        add_line(len(nodes) - 1, len(nodes))
     return lines
 
 
-def create_panel_surfaces(nodes, lines, L, B, A, offset, thickness_no, support_no):
+def create_panel_surfaces(nodes, lines, spans, B, A, offset, thickness_no, support_no,
+                          split: bool = False):
+    """Baseplates first, then the main surface (or one per bay if split).
+
+    Returns (surfaces, bay_surfaces): bay_surfaces lists, per bay, the main
+    surface number(s) its deflection is read from.
+    """
+    L = sum(spans)
+    n_cols = 2 * len(column_xs(spans))
     y_min, y_max = -offset - B, -offset
     surfaces = []
 
@@ -108,9 +149,9 @@ def create_panel_surfaces(nodes, lines, L, B, A, offset, thickness_no, support_n
                 or (close(p[1], y0) and close(q[1], y0) and in_x)
                 or (close(p[1], y1) and close(q[1], y1) and in_x))
 
-    # Step 1: six baseplate surfaces
+    # Step 1: one baseplate surface per column
     plate_lines: set[int] = set()
-    for x, y in nodes[:6]:
+    for x, y in nodes[:n_cols]:
         x0, y0, x1, y1 = _plate_rect(x, y, L, B, A, offset)
         boundary = [i for i, (n1, n2) in enumerate(lines, 1)
                     if on_rectangle(n1, n2, x0, y0, x1, y1)]
@@ -128,9 +169,22 @@ def create_panel_surfaces(nodes, lines, L, B, A, offset, thickness_no, support_n
                     or (close(p[1], y_max) and close(q[1], y_max)))
         if not (exterior and i in plate_lines):
             main_lines.append(i)
-    surfaces.append({"no": len(surfaces) + 1, "boundary_lines": main_lines,
-                     "support": None, "thickness": thickness_no})
-    return surfaces
+    if not split:
+        surfaces.append({"no": len(surfaces) + 1, "boundary_lines": main_lines,
+                         "support": None, "thickness": thickness_no})
+        return surfaces, [[surfaces[-1]["no"]]] * len(spans)
+
+    # Split at the middle column line x = l1: each line goes to the bay it
+    # lies in; the split line bounds both.
+    x_split = spans[0]
+    bays = []
+    for in_bay in (lambda x: x <= x_split + TOL, lambda x: x >= x_split - TOL):
+        boundary = [i for i in main_lines
+                    if all(in_bay(nodes[n - 1][0]) for n in lines[i - 1])]
+        surfaces.append({"no": len(surfaces) + 1, "boundary_lines": boundary,
+                         "support": None, "thickness": thickness_no})
+        bays.append([surfaces[-1]["no"]])
+    return surfaces, bays
 
 
 def order_surface_lines(line_numbers, lines):
@@ -176,19 +230,43 @@ def polygon_area(points) -> float:
 
 # --- case -> model geometry --------------------------------------------------
 
-def panel_dimensions(case: Case, config: Config) -> tuple[float, float, float]:
-    """Return (L, B, A) in metres for a case."""
+def bay_sizes(case: Case, config: Config) -> tuple[list[float], float]:
+    """Return (bay lengths along X, panel width B) in metres.
+
+    The span direction (X) is the bay's long side unless
+    geometry.double_span_direction = "short". For a double span, the second
+    bay is ``case.span2_m`` when given, else the same as the first.
+    """
+    if config.geometry.double_span_direction == "long":
+        span, B = case.long_m, case.short_m
+    else:
+        span, B = case.short_m, case.long_m
+    if case.layout == "single":
+        spans = [span]
+    elif case.layout == "double":
+        spans = [span, case.span2_m if case.span2_m else span]
+    else:
+        raise ValueError(f"Case {case.id}: layout must be 'single' or 'double', "
+                         f"not {case.layout!r}")
+    return spans, B
+
+
+def panel_layout(case: Case, config: Config) -> tuple[list[float], float, float]:
+    """Return (bay lengths along X, B, A) in metres for a case."""
     if case.baseplate_mm is None:
         raise ValueError(f"Case {case.id}: no baseplate size (run sizing first)")
-    if config.geometry.double_span_direction == "long":
-        L, B = 2 * case.long_m, case.short_m
-    else:
-        L, B = 2 * case.short_m, case.long_m
+    spans, B = bay_sizes(case, config)
     A = case.baseplate_mm / 2000.0
-    if A <= 0 or 2 * A >= min(L / 2, B):
+    if A <= 0 or 2 * A >= min(spans + [B]):
         raise ValueError(f"Case {case.id}: baseplate {case.baseplate_mm} mm does "
-                         f"not fit a {L / 2:g} x {B:g} m bay")
-    return L, B, A
+                         f"not fit a {min(spans):g} x {B:g} m bay")
+    return spans, B, A
+
+
+def panel_dimensions(case: Case, config: Config) -> tuple[float, float, float]:
+    """Return (L, B, A) in metres for a case."""
+    spans, B, A = panel_layout(case, config)
+    return sum(spans), B, A
 
 
 def thickness_numbers(case: Case, config: Config) -> tuple[int, int]:
@@ -210,14 +288,18 @@ def thickness_numbers(case: Case, config: Config) -> tuple[int, int]:
 
 def build_case_geometry(case: Case, config: Config) -> PanelGeometry:
     """Ambient panel plus fire panel (shifted +Y), with unique object numbers."""
-    L, B, A = panel_dimensions(case, config)
+    spans, B, A = panel_layout(case, config)
     ambient_t, fire_t = thickness_numbers(case, config)
     offset = config.geometry.y_offset
     support = config.template.surface_support_no
+    # Equal bays keep the original single main surface (and so the original
+    # model); unequal bays get one surface per bay for per-bay deflection.
+    split = len(spans) == 2 and abs(spans[0] - spans[1]) > 1e-6
 
-    nodes = create_panel_nodes(L, B, A, offset)
-    lines = create_panel_lines(nodes, L, B, A, offset)
-    surfaces = create_panel_surfaces(nodes, lines, L, B, A, offset, ambient_t, support)
+    nodes = create_panel_nodes(spans, B, A, offset, split)
+    lines = create_panel_lines(nodes, spans, B, A, offset, split)
+    surfaces, bay_surfaces = create_panel_surfaces(
+        nodes, lines, spans, B, A, offset, ambient_t, support, split)
 
     n_off, l_off, s_off = len(nodes), len(lines), len(surfaces)
     shift = B + config.geometry.fire_gap
@@ -233,4 +315,4 @@ def build_case_geometry(case: Case, config: Config) -> PanelGeometry:
         surfaces=surfaces + fire_surfaces,
         ambient_surfaces=[s["no"] for s in surfaces],
         fire_surfaces=[s["no"] for s in fire_surfaces],
-        L=L, B=B, A=A)
+        L=sum(spans), B=B, A=A, spans=spans, bay_surfaces=bay_surfaces)
