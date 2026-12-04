@@ -57,8 +57,18 @@ class GeometryConfig:
 
 @dataclass
 class SizingConfig:
-    """The CSA O86 workbook the VBA macro used to drive."""
+    """Baseplate/ply sizing to CSA O86 (punching shear).
 
+    backend "builtin" (default) is the Python calculation in o86.py, checked
+    against the TIM workbook; "excel" drives the workbook itself through
+    desktop Excel like the VBA macro did (double spans only).
+    """
+
+    backend: str = "builtin"
+    # Built-in calculation: copy the single-span sheet's missing layer-6
+    # fire formula (cell C20), so results match the workbook. False = the
+    # corrected calculation (see README, points for the team to confirm).
+    single_span_layer6_fire_gap: bool = True
     workbook_path: str = ""
     sheet: str = "Full panel- double span"
     plies: list[int] = field(default_factory=lambda: [3, 5, 7, 9])
@@ -125,6 +135,8 @@ def load_config(path: str | Path | None = None) -> Config:
         with open(path, "rb") as fh:
             data = tomllib.load(fh)
         _apply(config, data, "config")
+    if config.sizing.backend not in ("builtin", "excel"):
+        raise ValueError("sizing.backend must be 'builtin' or 'excel'")
     if config.geometry.double_span_direction not in ("long", "short"):
         raise ValueError("geometry.double_span_direction must be 'long' or 'short'")
     return config

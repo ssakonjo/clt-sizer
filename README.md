@@ -50,7 +50,7 @@ app:
 | Step | How | Needs |
 |---|---|---|
 | Load cases | the `Cleaned` sheet, a CSV, or a generated matrix | nothing |
-| Size baseplates | drives the **same** CSA O86 workbook cell by cell, like the macro | Excel (xlwings) |
+| Size baseplates | built-in CSA O86 punching-shear calculation, same search as the macro (or, optionally, the TIM workbook driven in Excel) | nothing |
 | Preview geometry | plots the RFEM panels before anything goes to RFEM | nothing |
 | Model + solve | opens the template, creates all objects in one request, calculates and reads CO1-CO4 | RFEM 6 + Dlubal API key |
 | Check | moment utilisations, L/240 long-term, L/180 creep, Vp | nothing |
@@ -82,9 +82,28 @@ column line into one surface per bay, so RFEM reports each bay's deflection
 on its own (results workbook columns "Bay 2 ... defl"). Equal bays keep the
 original model unchanged. Cases read from `Cleaned` are equal double spans.
 
-The Excel sizing only drives the double-span sheet (it now sends the second
-bay as `l2`). Single-span sizing comes with the built-in CSA O86 calculation
-(next change); until then, enter the baseplate and plies in the case table.
+Sizing follows the layout: single spans use the single-span sheet's
+calculation, double spans the double-span one with `l2 = span2_m`. The
+optional Excel backend only drives the double-span sheet.
+
+### Sizing without Excel
+
+`o86.py` is our own Python implementation of the punching-shear and moment
+resistance calculation in the TIM workbook (`Full panel- single span` and
+`Full panel- double span`). It replaces Excel by default
+(`sizing.backend = "builtin"`). It was checked against the workbook
+recalculated in LibreOffice:
+
+* about 1,100 random inputs across both sheets (spans 2.5-6 m with unequal
+  bays, loads 1-6 kPa, 3-9 plies, baseplates 200-400 mm, fire 0/40/60/120,
+  other lamination grades): every output matches to about 1e-15;
+* all 208 cases of `Cleaned`: the same plies, baseplate, utilisations and
+  four Mr values as the macro stored.
+
+To match the workbook exactly, a few of its quirks are copied on purpose
+(marked "Workbook convention" in `o86.py`). See points 8 to 10 below.
+`sizing.backend = "excel"` still drives the workbook through Excel for a
+cross-check.
 
 ### Verified
 
@@ -99,7 +118,7 @@ bay as `l2`). Single-span sizing comes with the built-in CSA O86 calculation
   RFEM calls are the same ones `rfem_library.py` already used. Run one case
   first (see below).
 
-## Setup (Windows, with RFEM 6 and Excel)
+## Setup (Windows, with RFEM 6)
 
 ```bat
 py -3.12 -m venv .venv
@@ -108,8 +127,9 @@ pip install -e ".[all]"
 clt-sizer init-config
 ```
 
-Edit `config.toml` to set the RFEM template path, the CSA O86 workbook path,
-and the template's object numbers (thicknesses, support, LC/CO).
+Edit `config.toml` to set the RFEM template path and the template's object
+numbers (thicknesses, support, LC/CO). The CSA O86 workbook path is only
+needed with `sizing.backend = "excel"`.
 
 ### API key
 
@@ -176,7 +196,7 @@ clt-sizer ui
 :: start small: one case, check it in RFEM, then run everything
 clt-sizer run "Point support - Macro.xlsm" -c config.toml --ids 1.1
 
-:: full batch: size in Excel, then model and solve in RFEM, then write back
+:: full batch: size, then model and solve in RFEM, then write back
 clt-sizer run "Point support - Macro.xlsm" -c config.toml --size --write-back
 
 :: build a new case matrix
@@ -220,13 +240,38 @@ position on each one, and each can be changed in config or code.
    leaves the old Mr values in R:U. The tool clears them.
 7. `Cleaned!K` is headed "Thickness (mm)" but holds the ply count, and `P`
    holds a span/deflection ratio, not millimetres.
+8. **Single-span sheet, fire section (copied, conservative).** Cell `C20` of
+   `Full panel- single span` has no residual-thickness formula, so with 6 or
+   more plies layer 6 is left out of the fire section. Run as single spans,
+   36 of the 208 `Cleaned` cases are affected: 8 size differently, and 28 get
+   a lower fire weak-axis Mr (down to about half the corrected value). It
+   errs on the safe side. Set `sizing.single_span_layer6_fire_gap = false`
+   for the corrected calculation once the team agrees.
+9. **3-ply panels never pass a fire rating.** With two or fewer residual
+   layers the workbook's weak-axis fire calculation errors, so the fire
+   utilisation is treated as failing. This is why the macro never picks
+   3-ply with fire.
+10. **Kfi.** The workbook finds MSR grades with an approximate `MATCH` on
+    unsorted text. It works for the E1 layup but can miss MSR in mixed layups.
+    The tool uses Kfi = 1.25 if any layer is an MSR grade, else 1.5.
+11. **Other copy-paste references in the workbook** (reproduced, listed in
+    `o86.py`). Examples:
+    * some punching columns test a neighbouring column's support condition;
+    * the weak-axis rolling shear uses another layer's strength;
+    * the double sheet counts the edge columns' widths twice in the support
+      perimeter;
+    * the ambient minimum leaves out columns 5-6.
+
+    Worth a review with the workbook's author.
 
 ## Layout
 
 ```
 src/clt_sizer/
   cases.py      case model, Cleaned-sheet reader, matrix generator
-  sizing.py     port of the CheckBaseplates VBA macro (xlwings)
+  o86.py        CSA O86 punching shear + Mr (built-in sizing)
+  o86_materials.py  lamination grades (MatlTables)
+  sizing.py     optional: drive the TIM workbook in Excel (xlwings)
   geometry.py   panel/baseplate geometry (from rfem_library.py R7)
   rfem_model.py RFEM objects, solve, read CO1-CO4
   results.py    governing values and design checks
@@ -234,7 +279,7 @@ src/clt_sizer/
   excel_io.py   results workbook, write-back to Cleaned
   preview.py    geometry plot
   cli.py, app.py
-tests/          pytest, no RFEM or Excel needed
+tests/          pytest, no RFEM, Excel or workbook needed
 ```
 
 Run the tests with `pip install -e ".[dev]"` and then `pytest`.

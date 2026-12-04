@@ -18,7 +18,7 @@ from clt_sizer.results import check_case
 
 st.set_page_config(page_title="CLT point-support sizer", layout="wide")
 st.title("CLT point-supported panel sizer")
-st.caption("Baseplate/ply sizing (CSA O86 workbook) → RFEM 6 model, analysis and checks")
+st.caption("Baseplate/ply sizing (CSA O86 punching shear) → RFEM 6 model, analysis and checks")
 
 # --- settings ---------------------------------------------------------------
 with st.sidebar:
@@ -32,7 +32,13 @@ with st.sidebar:
         st.error(f"Config error: {exc}")
         st.stop()
     config.template.model_path = st.text_input("RFEM template (.rf6)", config.template.model_path)
-    config.sizing.workbook_path = st.text_input("CSA O86 sizing workbook", config.sizing.workbook_path)
+    config.sizing.backend = st.radio(
+        "Sizing", ["builtin", "excel"], index=0 if config.sizing.backend == "builtin" else 1,
+        format_func=lambda b: {"builtin": "Built-in CSA O86 calculation",
+                               "excel": "TIM workbook in Excel"}[b])
+    if config.sizing.backend == "excel":
+        config.sizing.workbook_path = st.text_input("CSA O86 sizing workbook",
+                                                    config.sizing.workbook_path)
     config.rfem.save_models_dir = st.text_input("Save solved models to (optional)",
                                                 config.rfem.save_models_dir)
 
@@ -107,7 +113,7 @@ else:
 # --- run --------------------------------------------------------------------
 st.subheader("3. Run")
 b1, b2, b3 = st.columns(3)
-do_size = b1.button("Size baseplates (Excel)")
+do_size = b1.button("Size baseplates")
 do_rfem = b2.button("Model + solve in RFEM")
 do_both = b3.button("Both")
 
