@@ -41,6 +41,9 @@ class TemplateConfig:
     fire_combination: int = 2       # CO2: fire -> m_x, m_y on the fire panel
     long_term_combination: int = 3  # CO3: long-term deflection u_z
     creep_combination: int = 4      # CO4: creep deflection u_z
+    # Thickness numbers for other grades (the ones above are sizing.rating):
+    # grade -> {"normal_thickness": {plies: no}, "fire_thickness": {(plies, min): no}}
+    grades: dict[str, dict] = field(default_factory=dict)
 
 
 @dataclass
@@ -65,10 +68,10 @@ class SizingConfig:
     """
 
     backend: str = "builtin"
-    # Built-in calculation: copy the single-span sheet's missing layer-6
-    # fire formula (cell C20), so results match the workbook. False = the
-    # corrected calculation (see README, points for the team to confirm).
-    single_span_layer6_fire_gap: bool = True
+    # Built-in calculation: True copies the single-span sheet's missing
+    # layer-6 fire formula (cell C20, an old workbook bug); False (default)
+    # is the corrected calculation, = the workbook with C20 filled in.
+    single_span_layer6_fire_gap: bool = False
     workbook_path: str = ""
     sheet: str = "Full panel- double span"
     plies: list[int] = field(default_factory=lambda: [3, 5, 7, 9])
@@ -78,7 +81,11 @@ class SizingConfig:
     uls_live_factor: float = 1.5
     fire_dead_factor: float = 1.0
     fire_live_factor: float = 1.0
+    # Grade used when a case gives none; also the layup of the Excel workbook
+    # and of the template's plain thickness numbers.
     rating: str = "E1"
+    # Extra grades: name -> [major grade, minor grade] (names as in MatlTables)
+    ratings: dict[str, list[str]] = field(default_factory=dict)
     excel_visible: bool = False
 
 
@@ -125,6 +132,16 @@ def _apply(obj: Any, data: dict[str, Any], where: str) -> None:
             setattr(obj, key, {int(k): int(v) for k, v in value.items()})
         elif key == "fire_thickness":
             setattr(obj, key, {_parse_fire_key(k): int(v) for k, v in value.items()})
+        elif key == "grades":
+            setattr(obj, key, {
+                str(g).upper(): {
+                    "normal_thickness": {int(k): int(v) for k, v in
+                                         spec.get("normal_thickness", {}).items()},
+                    "fire_thickness": {_parse_fire_key(k): int(v) for k, v in
+                                       spec.get("fire_thickness", {}).items()}}
+                for g, spec in value.items()})
+        elif key == "ratings":
+            setattr(obj, key, {str(k).upper(): list(v) for k, v in value.items()})
         else:
             setattr(obj, key, value)
 

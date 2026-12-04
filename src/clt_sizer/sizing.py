@@ -69,6 +69,10 @@ def size_case(sheet: DesignSheet, case: Case, config: Config) -> SizingResult:
     if case.layout != "double":
         raise ValueError(f"Case {case.id}: the Excel sizing drives the double-span "
                          "sheet only; size single spans with the built-in calculation")
+    if case.rating and case.rating.strip().upper() != s.rating.upper():
+        raise ValueError(f"Case {case.id}: grade {case.rating} - the Excel sizing uses the "
+                         f"workbook's own layup ({s.rating}); use the built-in calculation "
+                         "for other grades")
     span2 = case.span2_m or case.long_m
     trials = 0
     for plies in s.plies:

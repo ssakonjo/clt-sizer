@@ -101,7 +101,41 @@ recalculated in LibreOffice:
   four Mr values as the macro stored.
 
 To match the workbook exactly, a few of its quirks are copied on purpose
-(marked "Workbook convention" in `o86.py`). See points 8 to 10 below.
+(marked "Workbook convention" in `o86.py`). See points 8 to 11 below.
+
+### Grades (E1, V2, ...)
+
+Each case has a grade (`rating`, column Q of `Cleaned`). Sizing uses that
+grade's layup; a blank grade uses `sizing.rating` (E1).
+
+| Grade | 0 deg laminations | 90 deg laminations | Note |
+|---|---|---|---|
+| E1 | 1950 Fb-1.7E SPF MSR | No. 3/Stud SPF | the double-span sheet's layup |
+| E2 | 1650 Fb-1.5E D.Fir-L MSR | No. 3/Stud D.Fir-L | |
+| E3 | 1200 Fb-1.2E Northern MSR | No.3/Stud Northern | |
+| V1 | No. 1/No. 2 D.Fir-L | No. 3/Stud D.Fir-L | |
+| V2 | No. 1/No. 2 SPF | No. 3/Stud SPF | the single-span sheet's layup |
+
+The engineers should confirm these layups. Others can be added under
+`[sizing.ratings]` in `config.toml`, using the grade names from the
+workbook's MatlTables.
+
+**Re-running with another grade:**
+
+* in the app, select cases and click "Set grade ...", or edit the Grade
+  column, then run again;
+* changing a case's grade, spans, loads, layout or fire clears that case's
+  old results, so only the changed cases are re-run;
+* to compare grades side by side, generate the matrix with several grades
+  (app "Grades", or `clt-sizer generate ... --grade E1 V2`).
+
+**RFEM needs matching thicknesses.** The template's multilayer thicknesses
+carry the lamination material, so a V2 panel modelled with the E1
+thicknesses would have the wrong stiffness. Add the other grade's
+thicknesses to the template and list their numbers under
+`[template.grades.V2]` in `config.toml` (example in the file). Until then,
+cases with that grade can be sized but are refused before RFEM, with a
+message saying so.
 `sizing.backend = "excel"` still drives the workbook through Excel for a
 cross-check.
 
@@ -275,13 +309,14 @@ position on each one, and each can be changed in config or code.
    leaves the old Mr values in R:U. The tool clears them.
 7. `Cleaned!K` is headed "Thickness (mm)" but holds the ply count, and `P`
    holds a span/deflection ratio, not millimetres.
-8. **Single-span sheet, fire section (copied, conservative).** Cell `C20` of
-   `Full panel- single span` has no residual-thickness formula, so with 6 or
-   more plies layer 6 is left out of the fire section. Run as single spans,
-   36 of the 208 `Cleaned` cases are affected: 8 size differently, and 28 get
-   a lower fire weak-axis Mr (down to about half the corrected value). It
-   errs on the safe side. Set `sizing.single_span_layer6_fire_gap = false`
-   for the corrected calculation once the team agrees.
+8. **Single-span sheet, fire section (fixed).** Cell `C20` of
+   `Full panel- single span` had no residual-thickness formula, so with 6 or
+   more plies layer 6 was left out of the fire section (conservative: up to
+   about half the fire weak-axis Mr). The team confirmed it should read
+   `=IF(B20="","",IF(B20-F20<=4,"",B20-F20))` like the cells around it. The
+   tool uses the corrected calculation; it matches the workbook with that
+   formula filled in on 150 of 150 random single-span inputs. Set
+   `sizing.single_span_layer6_fire_gap = true` to reproduce the old sheet.
 9. **3-ply panels never pass a fire rating.** With two or fewer residual
    layers the workbook's weak-axis fire calculation errors, so the fire
    utilisation is treated as failing. This is why the macro never picks

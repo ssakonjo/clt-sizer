@@ -12,6 +12,7 @@ REPORT_COLUMNS = [
     ("ID", lambda c, r: c.id),
     ("Short (m)", lambda c, r: c.short_m),
     ("Layout", lambda c, r: c.layout),
+    ("Grade", lambda c, r: c.rating),
     ("Long (m)", lambda c, r: c.long_m),
     ("Bay 2 (m)", lambda c, r: (c.span2_m or c.long_m) if c.layout == "double" else None),
     ("SDL (kPa)", lambda c, r: c.sdl_kpa),

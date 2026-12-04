@@ -33,6 +33,14 @@ creep_combination = 4      # creep deflection
 9x60 = 10
 9x120 = 11
 
+# Other grades need their own multilayer thicknesses in the template (the
+# thicknesses above are sizing.rating, E1). Example for V2:
+# [template.grades.V2.normal_thickness]
+# 5 = 12
+# 7 = 13
+# [template.grades.V2.fire_thickness]
+# 7x60 = 14
+
 [geometry]
 # The panel is two bays long. "long" = the two bays run along the long bay
 # direction (panel = 2 x long by short), matching the sizing workbook.
@@ -46,9 +54,10 @@ fire_gap = 6.0
 # "excel":   drive the TIM workbook in desktop Excel like the old macro
 #            (double spans only; needs workbook_path).
 backend = "builtin"
-# Built-in only: copy the single-span sheet's missing layer-6 fire formula
-# so results match the workbook (true), or use the corrected calculation (false).
-single_span_layer6_fire_gap = true
+# Built-in only: false (default) = corrected calculation, i.e. the workbook
+# with the single-span sheet's missing cell C20 filled in like C19/C21.
+# true = copy the old workbook exactly (layer 6 left out of fire).
+single_span_layer6_fire_gap = false
 # TIM CSA O86 CLT design workbook (only for backend = "excel").
 workbook_path = 'C:/CLT/TIM_CAN_SI_CLTPanelDesign_CSAO86-24_v2.0.xlsx'
 sheet = "Full panel- double span"
@@ -59,7 +68,10 @@ uls_dead_factor = 1.25
 uls_live_factor = 1.5
 fire_dead_factor = 1.0
 fire_live_factor = 1.0
-rating = "E1"
+rating = "E1"     # grade when a case gives none (E1, E2, E3, V1, V2)
+# Extra grades: name = [major lamination grade, minor lamination grade]
+# [sizing.ratings]
+# X1 = ["2100 Fb-1.8E SPF MSR", "No. 3/Stud SPF"]
 excel_visible = false
 
 [checks]

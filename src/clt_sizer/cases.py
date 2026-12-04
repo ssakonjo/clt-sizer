@@ -29,6 +29,9 @@ RFEM_FIELDS = ("mx_f", "my_f", "mx_fire_f", "my_fire_f",
 # have no column in "Cleaned" (they are in the results workbook).
 BAY2_FIELDS = ("defl_long_term_2_mm", "defl_creep_2_mm")
 LAYOUTS = ("double", "single")
+# What a case's results depend on: change one and the results are stale.
+INPUT_FIELDS = ("short_m", "long_m", "sdl_kpa", "live_kpa", "fire_min", "layout",
+                "span2_m", "rating")
 
 
 @dataclass
@@ -78,6 +81,30 @@ class Case:
                 and self.plies is not None)
 
 
+def clear_results(case: "Case") -> None:
+    """Forget sizing and RFEM results (the grade, an input, is kept)."""
+    for name in SIZING_FIELDS + RFEM_FIELDS + BAY2_FIELDS:
+        if name != "rating":
+            setattr(case, name, None)
+    case.sizing_failed = False
+
+
+def refresh_changed(old: list["Case"], new: list["Case"]) -> list[str]:
+    """Clear results of cases in `new` whose inputs differ from `old` (by id).
+
+    Returns the ids that were cleared, so they are re-sized and re-run.
+    """
+    before = {c.id: c for c in old}
+    cleared = []
+    for case in new:
+        prev = before.get(case.id)
+        if prev is not None and any(getattr(prev, f) != getattr(case, f)
+                                    for f in INPUT_FIELDS):
+            clear_results(case)
+            cleared.append(case.id)
+    return cleared
+
+
 def format_id(value) -> str:
     if isinstance(value, float):
         return f"{value:g}"
@@ -110,8 +137,8 @@ def case_from_mapping(row: dict) -> Case:
             text = "" if value is None or value != value else str(value).strip().lower()
             kwargs["layout"] = text or "double"
         elif f.name == "rating":
-            kwargs[f.name] = (None if value in (None, "") or value != value
-                              else str(value))
+            text = "" if value is None or value != value else str(value).strip()
+            kwargs[f.name] = text.upper() or None
         elif f.name == "sizing_failed":
             kwargs[f.name] = str(value).strip().lower() in ("1", "true", "yes")
         else:
@@ -180,20 +207,23 @@ def write_cases_csv(cases: list[Case], path: str | Path) -> None:
 
 def generate_cases(spans: list[tuple[float, ...]], sdl_kpa: list[float],
                    live_kpa: list[float], fire_min: list[int],
-                   layouts: list[str] = ("double",)) -> list[Case]:
+                   layouts: list[str] = ("double",),
+                   ratings: list[str | None] = (None,)) -> list[Case]:
     """Build the case matrix the way "Cleaned" is laid out.
 
     `spans` holds (short, long) bays, or (short, long, long2) for a double span
-    whose second bay is long2 (middle columns moved off centre). One group per
-    (layout, span, fire rating) - numbered 1, 2, 3 ... - and inside each group
+    whose second bay is long2 (middle columns moved off centre). `ratings` are
+    CLT grades such as "E1" or "V2" (None = the config default). One group per
+    (grade, layout, span, fire rating) - numbered 1, 2, 3 ... - and inside each group
     one case per (live, SDL) pair, e.g. 1.1, 1.2, 1.3, 1.4. Unequal spans are
     only used for double-span layouts.
     """
     cases = []
     group = 0
-    for layout in layouts:
+    for rating, layout in product(ratings or (None,), layouts):
         if layout not in LAYOUTS:
             raise ValueError(f"layout must be 'single' or 'double', not {layout!r}")
+        rating = str(rating).strip().upper() if rating else None
         for span, fire in product(spans, fire_min):
             short, long, *rest = (float(v) for v in span)
             span2 = rest[0] if rest else None
@@ -205,7 +235,8 @@ def generate_cases(spans: list[tuple[float, ...]], sdl_kpa: list[float],
             for sub, (live, sdl) in enumerate(product(live_kpa, sdl_kpa), 1):
                 cases.append(Case(id=f"{group}.{sub}", short_m=short, long_m=long,
                                   sdl_kpa=float(sdl), live_kpa=float(live),
-                                  fire_min=int(fire), layout=layout, span2_m=span2))
+                                  fire_min=int(fire), layout=layout, span2_m=span2,
+                                  rating=rating))
     return cases
 
 

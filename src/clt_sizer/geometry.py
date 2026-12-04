@@ -270,20 +270,39 @@ def panel_dimensions(case: Case, config: Config) -> tuple[float, float, float]:
 
 
 def thickness_numbers(case: Case, config: Config) -> tuple[int, int]:
-    """(ambient, fire) multilayer thickness numbers in the RFEM template."""
+    """(ambient, fire) multilayer thickness numbers in the RFEM template.
+
+    The template's thicknesses carry the lamination material, so a grade
+    other than sizing.rating needs its own numbers ([template.grades.<G>]);
+    otherwise the case is refused rather than modelled with the wrong
+    stiffness.
+    """
     plies = case.plies
     t = config.template
-    if plies not in t.normal_thickness:
-        raise ValueError(f"Case {case.id}: no {plies}-ply thickness in the RFEM "
-                         f"template (have {sorted(t.normal_thickness)} ply)")
-    ambient = t.normal_thickness[plies]
+    rating = (case.rating or config.sizing.rating).strip().upper()
+    if rating == config.sizing.rating.upper():
+        normal, fire, where = t.normal_thickness, t.fire_thickness, ""
+    elif rating in t.grades:
+        normal = t.grades[rating]["normal_thickness"]
+        fire = t.grades[rating]["fire_thickness"]
+        where = f" for grade {rating}"
+    else:
+        raise ValueError(
+            f"Case {case.id}: grade {rating} - the RFEM template has no {rating} "
+            f"thicknesses (its thicknesses are {config.sizing.rating}). Add {rating} "
+            f"multilayer thicknesses to the template and list them under "
+            f"[template.grades.{rating}] in config.toml")
+    if plies not in normal:
+        raise ValueError(f"Case {case.id}: no {plies}-ply thickness{where} in the RFEM "
+                         f"template (have {sorted(normal)} ply)")
+    ambient = normal[plies]
     if not case.fire_min:
         return ambient, ambient
     key = (plies, int(case.fire_min))
-    if key not in t.fire_thickness:
-        raise ValueError(f"Case {case.id}: no fire thickness for {plies}-ply at "
+    if key not in fire:
+        raise ValueError(f"Case {case.id}: no fire thickness{where} for {plies}-ply at "
                          f"{case.fire_min} min in the RFEM template")
-    return ambient, t.fire_thickness[key]
+    return ambient, fire[key]
 
 
 def build_case_geometry(case: Case, config: Config) -> PanelGeometry:
