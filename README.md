@@ -118,18 +118,53 @@ cross-check.
   RFEM calls are the same ones `rfem_library.py` already used. Run one case
   first (see below).
 
-## Setup (Windows, with RFEM 6)
+## Setup (each engineer's Windows laptop, with RFEM 6)
+
+Each engineer runs the app on their own laptop, next to their own RFEM. The
+app opens in the browser but only on that laptop; nothing is shared over the
+network.
+
+1. Install Python 3.12 from python.org (tick "Add python.exe to PATH").
+2. Get this folder onto the laptop (GitHub "Download ZIP" and unzip, or
+   `git clone`), e.g. to `C:\CLT\clt-sizer`.
+3. Double-click `windows\Install CLT Sizer.bat`. When asked, type the RFEM
+   version from RFEM's Help > Info (e.g. `6.13`), so the matching Dlubal API
+   package is installed.
+4. Edit `config.toml` in that folder: set the RFEM template path (and the
+   template's object numbers if they differ: thicknesses, support, LC/CO).
+5. Save your own Dlubal API key (below), open RFEM, and double-click
+   `windows\Check CLT Sizer.bat`. Everything should say OK.
+6. From then on: open RFEM, double-click `windows\Start CLT Sizer.bat`.
+
+The same by hand:
 
 ```bat
 py -3.12 -m venv .venv
 .venv\Scripts\activate
-pip install -e ".[all]"
+pip install -e ".[all]" "dlubal.api~=2.13.0"
 clt-sizer init-config
 ```
 
-Edit `config.toml` to set the RFEM template path and the template's object
-numbers (thicknesses, support, LC/CO). The CSA O86 workbook path is only
-needed with `sizing.backend = "excel"`.
+The CSA O86 workbook path is only needed with `sizing.backend = "excel"`.
+
+### Taking turns with the CLT licence
+
+Sizing needs no licence: anyone can size, preview and download results at
+any time. Only the RFEM step needs the CLT licence (the Multilayer Surfaces
+add-on) on your PC for the whole run, at roughly 2 minutes per case.
+
+* **Before a run**, make sure the licence is on your PC (RFEM, Options >
+  Licence). The app shows how long the selected cases will take.
+* **If the licence is not there**, RFEM runs in demo mode and gives no
+  results. The app stops after two such cases, says so, and does not waste
+  more time or API requests.
+* **Progress is saved after every case** (`clt_runs/latest_cases.csv` in the
+  app, `<output>_cases.csv` on the command line). If you need to hand the
+  licence over, close the app; the cases finished so far are kept.
+* **To carry on later**, click "Carry on from saved progress" (or
+  `clt-sizer run clt_results_cases.csv --skip-done`). Cases that already
+  have results are skipped.
+* Run long batches when nobody else needs the licence, e.g. overnight.
 
 ### API key
 
