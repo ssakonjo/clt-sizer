@@ -13,7 +13,8 @@ from clt_sizer.cases import (RFEM_FIELDS, SIZING_FIELDS, Case, case_from_mapping
                              generate_cases, parse_span, read_cases)
 from clt_sizer.config import load_config
 from clt_sizer.excel_io import results_rows, write_back_to_cleaned, write_results_workbook
-from clt_sizer.pipeline import run_rfem, run_sizing
+from clt_sizer.pipeline import checkpoint_saver, has_rfem_results, run_rfem, run_sizing
+from clt_sizer.cases import write_cases_csv
 from clt_sizer.results import check_case
 
 st.set_page_config(page_title="CLT point-support sizer", layout="wide")
@@ -41,6 +42,10 @@ with st.sidebar:
                                                     config.sizing.workbook_path)
     config.rfem.save_models_dir = st.text_input("Save solved models to (optional)",
                                                 config.rfem.save_models_dir)
+    progress_path = Path(st.text_input(
+        "Save progress to", "clt_runs/latest_cases.csv",
+        help="All cases are saved here after every RFEM case, so a stopped "
+             "batch can be carried on later."))
 
 # --- cases ------------------------------------------------------------------
 st.subheader("1. Cases")
@@ -49,7 +54,11 @@ source = st.radio("Load cases from", ["Workbook on disk ('Cleaned' sheet)", "Gen
 if source.startswith("Workbook"):
     cases_path = st.text_input("Cases workbook (.xlsm / .xlsx / .csv)",
                                st.session_state.get("cases_path", ""))
-    if st.button("Load cases") and cases_path:
+    load_saved = progress_path.is_file() and st.button(
+        f"Carry on from saved progress ({progress_path})")
+    if load_saved:
+        cases_path = str(progress_path)
+    if (st.button("Load cases") or load_saved) and cases_path:
         try:
             st.session_state.cases = read_cases(cases_path)
             st.session_state.cases_path = cases_path
@@ -112,6 +121,16 @@ else:
 
 # --- run --------------------------------------------------------------------
 st.subheader("3. Run")
+skip_done = st.checkbox("Skip cases that already have RFEM results", value=True,
+                        help="Carry on where the last run stopped, e.g. after handing "
+                             "the CLT licence to someone else.")
+to_solve = [c for c in selected if not (skip_done and has_rfem_results(c))]
+if to_solve:
+    minutes = 2 * len(to_solve)
+    st.caption(f"RFEM: {len(to_solve)} cases to solve, about "
+               f"{minutes // 60} h {minutes % 60} min at ~2 min per case and about "
+               f"{9 * len(to_solve)} API requests. RFEM needs the CLT licence on this "
+               "PC for the whole run; progress is saved after every case.")
 b1, b2, b3 = st.columns(3)
 do_size = b1.button("Size baseplates")
 do_rfem = b2.button("Model + solve in RFEM")
@@ -125,15 +144,21 @@ if do_size or do_rfem or do_both:
         bar.progress(min(i / n, 1.0) if n else 1.0)
         status.write(msg)
 
-    errors = st.session_state.setdefault("errors", {})
+    rerun_ids = {c.id for c in to_solve} | ({c.id for c in selected} if do_size or do_both else set())
+    errors = {k: v for k, v in st.session_state.get("errors", {}).items()
+              if k not in rerun_ids and k != "batch"}
+    st.session_state.errors = errors
+    progress_path.parent.mkdir(parents=True, exist_ok=True)
     try:
         if do_size or do_both:
-            errors.update(run_sizing(selected, config, progress))
+            errors.update(run_sizing(to_solve if skip_done else selected, config, progress))
+            write_cases_csv(cases, progress_path)
         if do_rfem or do_both:
-            errors.update(run_rfem(selected, config, progress,
-                                   warnings=st.session_state.setdefault("warnings", {})))
+            errors.update(run_rfem(selected, config, progress, skip_done=skip_done,
+                                   warnings=st.session_state.setdefault("warnings", {}),
+                                   on_case_done=checkpoint_saver(cases, progress_path)))
     except Exception as exc:
-        st.error(f"Run stopped: {exc}")
+        errors["batch"] = f"Run stopped: {exc}"
     st.session_state.cases = cases
     st.session_state.ran_size = st.session_state.get("ran_size") or do_size or do_both
     st.session_state.ran_rfem = st.session_state.get("ran_rfem") or do_rfem or do_both
@@ -143,6 +168,8 @@ if do_size or do_rfem or do_both:
 st.subheader("4. Results")
 errors = st.session_state.get("errors", {})
 warnings = st.session_state.get("warnings", {})
+if "batch" in errors:
+    st.error(errors["batch"])
 checks = [check_case(c, config) for c in cases]
 header, rows = results_rows(cases, checks, errors, warnings)
 table = pd.DataFrame(rows, columns=header)
@@ -157,7 +184,8 @@ def colour(value):
 st.dataframe(table.style.map(colour, subset=["Status"]), width="stretch")
 buffer = io.BytesIO()
 write_results_workbook(buffer, cases, checks, errors, warnings)
-for case_id, text in {**warnings, **errors}.items():
+for case_id, text in {**warnings, **{k: v for k, v in errors.items()
+                                     if k != "batch" and not v.startswith("not run")}}.items():
     with st.expander(f"RFEM messages for case {case_id}"):
         st.code(str(text))
 st.download_button("Download results (.xlsx)", buffer.getvalue(), "clt_results.xlsx")

@@ -67,20 +67,31 @@ def cmd_preview(args):
 
 def cmd_run(args):
     from .excel_io import write_back_to_cleaned, write_results_workbook
-    from .pipeline import run_batch
+    from .pipeline import NOT_RUN, run_batch
 
     config = load_config(args.config)
     if args.template:
         config.template.model_path = args.template
     cases = _select(read_cases(args.cases), args.ids)
     print(f"{len(cases)} cases from {args.cases}")
+    checkpoint = Path(args.output).with_name(Path(args.output).stem + "_cases.csv")
+    if Path(args.cases).resolve() == checkpoint.resolve():
+        checkpoint = Path(args.cases)      # carrying on from a checkpoint: keep using it
     batch = run_batch(cases, config, size=args.size, rfem=not args.no_rfem,
-                      progress=_progress)
+                      progress=_progress, skip_done=args.skip_done,
+                      checkpoint=checkpoint)
     out = write_results_workbook(args.output, batch.cases, batch.checks,
                                  batch.errors, batch.warnings)
     print(batch.summary())
+    not_run = [i for i, e in batch.errors.items() if e == NOT_RUN]
     for case_id, err in batch.errors.items():
-        print(f"  ERROR {case_id}: {err}")
+        if err != NOT_RUN and case_id != "batch":
+            print(f"  ERROR {case_id}: {err}")
+    if not_run:
+        print(f"  NOT RUN: {len(not_run)} cases ({', '.join(not_run[:10])}"
+              + (", ..." if len(not_run) > 10 else "") + ")")
+    if "batch" in batch.errors:
+        print(f"\n  STOPPED: {batch.errors['batch']}\n")
     for case_id, text in batch.warnings.items():
         lines = str(text).splitlines()
         print(f"  WARNINGS {case_id} (results were still read):")
@@ -89,6 +100,12 @@ def cmd_run(args):
         if len(lines) > 12:
             print(f"    ... {len(lines) - 12} more lines in the 'RFEM messages' sheet")
     print(f"Results: {out}")
+    print(f"Progress saved after every case: {checkpoint}")
+    if batch.errors:
+        print(f"To carry on later (cases with results are skipped):\n"
+              f'  clt-sizer run "{checkpoint}" --skip-done'
+              + (f' -c "{args.config}"' if args.config else "")
+              + f' -o "{args.output}"')
 
     if args.write_back:
         fields = (SIZING_FIELDS if args.size else ()) + (() if args.no_rfem else RFEM_FIELDS)
@@ -187,7 +204,10 @@ def cmd_ui(args):
     import subprocess
 
     app = Path(__file__).with_name("app.py")
-    return subprocess.call([sys.executable, "-m", "streamlit", "run", str(app)])
+    # Only this computer can open the app (it drives this PC's RFEM).
+    return subprocess.call([sys.executable, "-m", "streamlit", "run", str(app),
+                            "--server.address", "localhost",
+                            "--browser.gatherUsageStats", "false"])
 
 
 def build_parser():
@@ -227,6 +247,9 @@ def build_parser():
                      help="size baseplates and plies first (CSA O86 punching shear; "
                           "built in, or the workbook in Excel if sizing.backend = 'excel')")
     run.add_argument("--no-rfem", action="store_true", help="skip RFEM")
+    run.add_argument("--skip-done", action="store_true",
+                     help="leave cases that already have RFEM results alone "
+                          "(carry on after a stop, e.g. when the licence was needed elsewhere)")
     run.add_argument("--template", help="RFEM template .rf6 (overrides config)")
     run.add_argument("--write-back", action="store_true",
                      help="write results into the 'Cleaned' sheet of the cases workbook (Excel)")

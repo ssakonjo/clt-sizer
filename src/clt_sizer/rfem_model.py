@@ -14,6 +14,20 @@ from .geometry import PanelGeometry, build_case_geometry, order_surface_lines
 from .results import apply_tables, result_specs
 
 
+class NoResultsError(RuntimeError):
+    """RFEM calculated but produced no results for some combinations.
+
+    When every combination is missing, the usual cause is a missing add-on
+    licence (RFEM then runs in demo mode, e.g. Multilayer Surfaces limited to
+    two layered surfaces) rather than the case itself.
+    """
+
+    def __init__(self, text: str, missing: list[int], total: int):
+        super().__init__(text)
+        self.missing = missing
+        self.all_missing = len(missing) == total
+
+
 def build_objects(geom: PanelGeometry, case: Case, config: Config) -> list:
     """SDK objects for one case. Built locally: no RFEM request is made."""
     from dlubal.api import rfem
@@ -178,11 +192,12 @@ class RfemRunner:
                            if not self._step(f"checking CO{s.combination} results",
                                              self._has_results, s.combination, model_id)]
                 if missing:
-                    raise RuntimeError(
+                    raise NoResultsError(
                         f"RFEM calculation failed, no results for "
                         f"{', '.join(f'CO{n}' for n in missing)}. RFEM says: "
                         f"{outcome.message or outcome.data}"
-                        + (f"\n{messages}" if messages else ""))
+                        + (f"\n{messages}" if messages else ""),
+                        missing, len(specs))
                 self._note(case.id, messages or (outcome.message or outcome.data))
 
             tables = {}
