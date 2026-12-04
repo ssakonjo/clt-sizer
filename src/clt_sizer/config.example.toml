@@ -41,7 +41,15 @@ y_offset = 2.0
 fire_gap = 6.0
 
 [sizing]
-# CSA O86 CLT design workbook, driven like the CheckBaseplates macro.
+# "builtin": Python CSA O86 punching-shear calculation (no Excel needed),
+#            checked against the TIM workbook on hundreds of inputs.
+# "excel":   drive the TIM workbook in desktop Excel like the old macro
+#            (double spans only; needs workbook_path).
+backend = "builtin"
+# Built-in only: copy the single-span sheet's missing layer-6 fire formula
+# so results match the workbook (true), or use the corrected calculation (false).
+single_span_layer6_fire_gap = true
+# TIM CSA O86 CLT design workbook (only for backend = "excel").
 workbook_path = 'C:/CLT/TIM_CAN_SI_CLTPanelDesign_CSAO86-24_v2.0.xlsx'
 sheet = "Full panel- double span"
 plies = [3, 5, 7, 9]

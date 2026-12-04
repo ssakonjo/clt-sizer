@@ -120,10 +120,13 @@ def cmd_check(args):
     template = Path(config.template.model_path)
     report(template.is_file(), f"RFEM template: {template}",
            "set template.model_path in config.toml to the engineers' .rf6 template")
+    print(f"  [OK] sizing: {config.sizing.backend}"
+          + (" (CSA O86 calculation built in, no Excel needed)"
+             if config.sizing.backend == "builtin" else " (TIM workbook in Excel)"))
     tim = config.sizing.workbook_path
-    if tim:
+    if tim and config.sizing.backend == "excel":
         print(f"  [{'OK' if Path(tim).is_file() else '--'}] sizing workbook: {tim}"
-              + ("" if Path(tim).is_file() else "  (only needed with --size)"))
+              + ("" if Path(tim).is_file() else "  (needed for --size)"))
 
     if args.cases:
         print("Cases")
@@ -221,7 +224,8 @@ def build_parser():
     preview.add_argument("-o", "--output-dir", default="preview")
     preview.add_argument("--numbers", action="store_true", help="label nodes and surfaces")
     run.add_argument("--size", action="store_true",
-                     help="run baseplate/ply sizing in the CSA O86 workbook first (Excel)")
+                     help="size baseplates and plies first (CSA O86 punching shear; "
+                          "built in, or the workbook in Excel if sizing.backend = 'excel')")
     run.add_argument("--no-rfem", action="store_true", help="skip RFEM")
     run.add_argument("--template", help="RFEM template .rf6 (overrides config)")
     run.add_argument("--write-back", action="store_true",

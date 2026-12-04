@@ -37,17 +37,24 @@ def _noop(i, n, msg):
 
 def run_sizing(cases: list[Case], config: Config, progress: Progress = _noop,
                sheet=None) -> dict[str, str]:
-    """Baseplate/ply sizing through the CSA O86 workbook (needs Excel)."""
+    """Baseplate/ply sizing: built-in CSA O86 calculation, or the workbook in Excel.
+
+    `sheet` (a DesignSheet) forces the Excel-style backend, e.g. for tests.
+    """
+    from .o86 import size_panel
     from .sizing import open_design_sheet, size_case
 
     errors = {}
-    own_sheet = sheet is None
-    sheet = sheet or open_design_sheet(config)
+    excel = sheet is not None or config.sizing.backend == "excel"
+    own_sheet = excel and sheet is None
+    if own_sheet:
+        sheet = open_design_sheet(config)
     try:
         for i, case in enumerate(cases):
             progress(i, len(cases), f"Sizing case {case.id}")
             try:
-                result = size_case(sheet, case, config)
+                result = (size_case(sheet, case, config) if excel
+                          else size_panel(case, config))
                 if not result.passed:
                     progress(i, len(cases), f"Case {case.id}: no ply/baseplate passes")
             except Exception as exc:  # keep going, report at the end
