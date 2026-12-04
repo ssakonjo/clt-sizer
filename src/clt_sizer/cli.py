@@ -7,7 +7,8 @@ import sys
 from pathlib import Path
 
 from . import __version__
-from .cases import RFEM_FIELDS, SIZING_FIELDS, generate_cases, read_cases, write_cases_csv
+from .cases import (RFEM_FIELDS, SIZING_FIELDS, generate_cases, parse_span, read_cases,
+                    write_cases_csv)
 from .config import load_config
 
 EXAMPLE_CONFIG = Path(__file__).with_name("config.example.toml")
@@ -37,11 +38,8 @@ def cmd_init_config(args):
 
 
 def cmd_generate(args):
-    spans = []
-    for text in args.span:
-        a, b = text.lower().split("x")
-        spans.append((float(a), float(b)))
-    cases = generate_cases(spans, args.sdl, args.live, args.fire)
+    spans = [parse_span(text) for text in args.span]
+    cases = generate_cases(spans, args.sdl, args.live, args.fire, args.layout)
     write_cases_csv(cases, args.output)
     print(f"Wrote {len(cases)} cases to {args.output}")
 
@@ -200,8 +198,11 @@ def build_parser():
     s.set_defaults(func=cmd_init_config)
 
     s = sub.add_parser("generate", help="build a case matrix (CSV)")
-    s.add_argument("--span", nargs="+", required=True, metavar="SHORTxLONG",
-                   help="bay sizes in m, e.g. 3x4.5 3.5x4.5")
+    s.add_argument("--span", nargs="+", required=True, metavar="SHORTxLONG[+LONG2]",
+                   help="bay sizes in m, e.g. 3x4.5 3.5x4.5; 3x4.5+3.5 = double span "
+                        "with a 4.5 m and a 3.5 m bay (middle columns off centre)")
+    s.add_argument("--layout", nargs="+", choices=["double", "single"], default=["double"],
+                   help="double = 6 columns (default), single = 4 corner columns")
     s.add_argument("--sdl", nargs="+", type=float, required=True, help="kPa")
     s.add_argument("--live", nargs="+", type=float, required=True, help="kPa")
     s.add_argument("--fire", nargs="+", type=int, default=[0], help="minutes of char")

@@ -198,7 +198,7 @@ class RfemRunner:
                                           object_type=rfem.OBJECT_TYPE_LOAD_COMBINATION),
                     model_id=model_id).data
 
-            apply_tables(case, tables, geom.ambient_surfaces, geom.fire_surfaces,
+            apply_tables(case, tables, geom,
                          self.config)
         finally:
             # Saved even when the case failed, so it can be inspected; with

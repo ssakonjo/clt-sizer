@@ -66,6 +66,10 @@ def _as_float(value) -> float:
 
 def size_case(sheet: DesignSheet, case: Case, config: Config) -> SizingResult:
     s = config.sizing
+    if case.layout != "double":
+        raise ValueError(f"Case {case.id}: the Excel sizing drives the double-span "
+                         "sheet only; size single spans with the built-in calculation")
+    span2 = case.span2_m or case.long_m
     trials = 0
     for plies in s.plies:
         if plies > LAYER_LAST_ROW - LAYER_FIRST_ROW + 1:
@@ -79,7 +83,7 @@ def size_case(sheet: DesignSheet, case: Case, config: Config) -> SizingResult:
             sheet.set(CELL_BASEPLATE_WEAK, bp)
             sheet.set(CELL_SPAN_L1, case.long_m)
             sheet.set(CELL_SPAN_W1, case.short_m)
-            sheet.set(CELL_SPAN_L2, case.long_m)
+            sheet.set(CELL_SPAN_L2, span2)
             sheet.set(CELL_SPAN_W2, case.short_m)
             sheet.set(CELL_ULS_LOAD, s.uls_dead_factor * case.sdl_kpa
                       + s.uls_live_factor * case.live_kpa)

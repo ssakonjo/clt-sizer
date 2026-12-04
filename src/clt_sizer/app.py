@@ -10,7 +10,7 @@ import pandas as pd
 import streamlit as st
 
 from clt_sizer.cases import (RFEM_FIELDS, SIZING_FIELDS, Case, case_from_mapping,
-                             generate_cases, read_cases)
+                             generate_cases, parse_span, read_cases)
 from clt_sizer.config import load_config
 from clt_sizer.excel_io import results_rows, write_back_to_cleaned, write_results_workbook
 from clt_sizer.pipeline import run_rfem, run_sizing
@@ -51,15 +51,22 @@ if source.startswith("Workbook"):
         except Exception as exc:
             st.error(f"Could not read cases: {exc}")
 else:
-    c1, c2, c3, c4 = st.columns(4)
-    spans = c1.text_input("Bays SHORTxLONG (m)", "3x4.5, 3.5x4.5, 3x3")
+    c0, c1, c2, c3, c4 = st.columns(5)
+    layouts = c0.multiselect("Layout", ["double", "single"], ["double"],
+                             help="double = 6 columns, single = 4 corner columns")
+    spans = c1.text_input("Bays SHORTxLONG (m)", "3x4.5, 3.5x4.5, 3x3",
+                          help="3x4.5+3.5 = double span with a 4.5 m and a 3.5 m bay")
     sdl = c2.text_input("SDL (kPa)", "2.5, 2.75")
     live = c3.text_input("Live (kPa)", "1.9, 4.8")
     fire = c4.text_input("Minutes of char", "120, 60, 40, 0")
     if st.button("Generate"):
         nums = lambda s, t=float: [t(x) for x in s.replace(";", ",").split(",") if x.strip()]
-        span_list = [tuple(float(v) for v in s.lower().split("x")) for s in spans.split(",") if s.strip()]
-        st.session_state.cases = generate_cases(span_list, nums(sdl), nums(live), nums(fire, int))
+        try:
+            span_list = [parse_span(s) for s in spans.split(",") if s.strip()]
+            st.session_state.cases = generate_cases(span_list, nums(sdl), nums(live),
+                                                    nums(fire, int), layouts or ["double"])
+        except ValueError as exc:
+            st.error(f"Could not generate cases: {exc}")
         st.session_state.cases_path = ""
         st.session_state.pop("checks", None)
 

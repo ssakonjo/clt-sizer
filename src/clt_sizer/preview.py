@@ -43,7 +43,8 @@ def plot_case(case: Case, config: Config, show_numbers: bool = False):
     ambient_t = geom.surfaces[0]["thickness"]
     fire_t = geom.surfaces[geom.fire_surfaces[0] - 1]["thickness"]
     ax.set_title(
-        f"Case {case.id}: panel {geom.L:g} x {geom.B:g} m, {case.plies}-ply, "
+        f"Case {case.id}: {case.layout} span, bays "
+        f"{' + '.join(f'{x:g}' for x in geom.spans)} x {geom.B:g} m, {case.plies}-ply, "
         f"baseplate {case.baseplate_mm:g} mm\n"
         f"green = ambient (thickness {ambient_t}), orange = fire {case.fire_min} min "
         f"(thickness {fire_t}), red = supported baseplates")
